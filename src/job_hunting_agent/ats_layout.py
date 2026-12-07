@@ -55,7 +55,11 @@ def _analyze_pdf(path: Path, extracted_text: str) -> dict[str, object]:
             column_risk = _column_risk(blocks, page.rect.width)
             if dark_ratio < 0.003:
                 issues.append(f"Page {page_number} appears blank or nearly blank after rendering.")
-            if dark_ratio > 0.34:
+            # A coloured sidebar or header band darkens many pixels without
+            # making the text crowded, so density also needs a lot of text.
+            area = max(1.0, float(page.rect.width * page.rect.height))
+            text_density = len(page.get_text().strip()) * 1000 / area
+            if dark_ratio > 0.34 and text_density > 6.5:
                 issues.append(f"Page {page_number} is visually dense and may be difficult to scan.")
             if column_risk:
                 issues.append(f"Page {page_number} appears to use overlapping multi-column content.")
@@ -65,6 +69,7 @@ def _analyze_pdf(path: Path, extracted_text: str) -> dict[str, object]:
                 {
                     "page": page_number,
                     "rendered_ink_ratio": round(dark_ratio, 4),
+                    "text_density": round(text_density, 2),
                     "text_blocks": len(blocks),
                     "images": image_count,
                     "column_risk": column_risk,

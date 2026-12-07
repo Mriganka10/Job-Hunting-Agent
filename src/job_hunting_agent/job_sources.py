@@ -35,7 +35,7 @@ class RemotiveAdapter:
         del profile
         leads: list[JobLead] = []
         seen_urls: set[str] = set()
-        for query in intent.roles[:5] or (intent.query,):
+        for query in intent.query_roles[:5] or (intent.query,):
             if _out_of_time(self):
                 break
             try:
@@ -160,7 +160,7 @@ class HimalayasAdapter:
         leads: list[JobLead] = []
         seen: set[str] = set()
         seniority = "Entry-level" if intent.experience_years < 2 else ""
-        query_roles = list(intent.roles or (intent.query,))
+        query_roles = list(intent.query_roles[:5] or (intent.query,))
         for role in intent.roles:
             normalized = role.casefold().strip()
             if normalized == "ai developer":
@@ -233,7 +233,7 @@ def _matches_intent(title: str, description: str, intent: SearchIntent) -> bool:
     "Science" and ignores seniority words; the old plain token check did not.
     """
     del description
-    from .portals import _role_fit
+    from .portals import intent_role_fit
 
     title_tokens = set(_tokens(title))
     legacy = any(
@@ -241,7 +241,7 @@ def _matches_intent(title: str, description: str, intent: SearchIntent) -> bool:
         for role in intent.roles
         if _tokens(role)
     )
-    return legacy or _role_fit(intent.roles, title, "", intent.skills) >= 0.6
+    return legacy or intent_role_fit(intent, title, "") >= 0.6
 
 
 def _tokens(value: str) -> list[str]:

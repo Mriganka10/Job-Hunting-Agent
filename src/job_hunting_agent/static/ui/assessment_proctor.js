@@ -25,6 +25,9 @@
       this.kind = '';
       this.assessmentId = 0;
       this.active = false;
+      // ``watching`` is false while an answer is being submitted or scored, so
+      // leaving fullscreen to reach "Back to Dashboard" is never a violation.
+      this.watching = false;
       this.busy = false;
       this.counts = {};
       this.incidents = {};
@@ -53,10 +56,10 @@
         window.location.assign('/');
       });
       this.visibilityHandler = () => {
-        if (this.active && document.visibilityState === 'hidden') this.signal('tab_hidden');
+        if (this.watching && document.visibilityState === 'hidden') this.signal('tab_hidden');
       };
       this.fullscreenHandler = () => {
-        if (this.active && !document.fullscreenElement && document.visibilityState === 'visible') this.signal('fullscreen_exit');
+        if (this.watching && !document.fullscreenElement && document.visibilityState === 'visible') this.signal('fullscreen_exit');
       };
       document.addEventListener('visibilitychange', this.visibilityHandler);
       document.addEventListener('fullscreenchange', this.fullscreenHandler);
@@ -79,8 +82,8 @@
       await this.loadVision();
       await this.checkRoom();
       for (const track of this.stream.getTracks()) {
-        track.addEventListener('ended', () => this.active && this.signal(track.kind === 'video' ? 'camera_lost' : 'microphone_lost'));
-        track.addEventListener('mute', () => this.active && this.signal(track.kind === 'video' ? 'camera_lost' : 'microphone_lost'));
+        track.addEventListener('ended', () => this.watching && this.signal(track.kind === 'video' ? 'camera_lost' : 'microphone_lost'));
+        track.addEventListener('mute', () => this.watching && this.signal(track.kind === 'video' ? 'camera_lost' : 'microphone_lost'));
       }
       this.onStatus('Camera, microphone, face, and lighting checks passed. Click Start to enter fullscreen.');
     }
@@ -166,14 +169,53 @@
       this.kind = kind;
       this.assessmentId = assessmentId;
       this.active = true;
+      this.watching = true;
       this.terminated = false;
       this.monitor = setInterval(() => this.sample(), 1200);
       this.heartbeatTimer = setInterval(() => this.heartbeat(), 10000);
       this.heartbeat();
     }
 
+    // Called the moment the user submits: stop reporting violations but keep the
+    // heartbeat so the server still accepts the submission.
+    suspend() {
+      this.watching = false;
+      this.counts = {};
+      this.incidents = {};
+      if (!this.terminated) this.dialog.hidden = true;
+    }
+
+    // Submission failed: the attempt continues, so monitoring resumes.
+    resume() {
+      if (this.active && !this.terminated) this.watching = true;
+    }
+
+    // In-page confirmation. A native window.confirm() makes browsers leave
+    // fullscreen, which would itself count as a violation.
+    confirm(message, confirmLabel = 'Submit', cancelLabel = 'Keep answering') {
+      return new Promise(resolve => {
+        const box = document.createElement('div');
+        box.className = 'assessment-proctor-dialog';
+        box.innerHTML = '<section role="alertdialog" aria-modal="true" aria-label="Confirm"><h2></h2><p></p>'
+          + '<div class="assessment-proctor-actions"><button type="button" data-answer="no"></button>'
+          + '<button type="button" data-answer="yes"></button></div></section>';
+        box.querySelector('h2').textContent = 'Submit now?';
+        box.querySelector('p').textContent = message;
+        box.querySelector('[data-answer="no"]').textContent = cancelLabel;
+        box.querySelector('[data-answer="yes"]').textContent = confirmLabel;
+        box.addEventListener('click', event => {
+          const answer = event.target?.dataset?.answer;
+          if (!answer) return;
+          box.remove();
+          resolve(answer === 'yes');
+        });
+        document.body.appendChild(box);
+        box.querySelector('[data-answer="yes"]').focus();
+      });
+    }
+
     sample() {
-      if (!this.active || this.busy || document.visibilityState === 'hidden') return;
+      if (!this.watching || this.busy || document.visibilityState === 'hidden') return;
       if (!this.stream?.getTracks().every(t => t.readyState === 'live' && t.enabled)) {
         this.observe('camera_lost', true, 2); return;
       }
@@ -199,15 +241,17 @@
     }
 
     async signal(signal) {
-      if (!this.active || this.pending.has(signal)) return;
+      if (!this.watching || this.pending.has(signal)) return;
       this.pending.add(signal);
       try {
         const response = await fetch('/api/proctor/event', {method: 'POST', credentials: 'same-origin',
           headers: {'Content-Type': 'application/json'}, keepalive: true,
           body: JSON.stringify({kind: this.kind, assessment_id: this.assessmentId, signal, event_id: crypto.randomUUID()})});
+        // A reply that arrives after the user submitted is ignored.
+        if (!this.watching) return;
         if (response.ok) this.applyState(await response.json(), signal);
         else this.onStatus('Monitoring connection failed; attempting to reconnect.');
-      } catch (_) { this.onStatus('Monitoring connection failed; attempting to reconnect.'); }
+      } catch (_) { if (this.watching) this.onStatus('Monitoring connection failed; attempting to reconnect.'); }
       finally { this.pending.delete(signal); }
     }
 
@@ -217,8 +261,8 @@
         const response = await fetch('/api/proctor/heartbeat', {method: 'POST', credentials: 'same-origin',
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({kind: this.kind, assessment_id: this.assessmentId})});
-        if (response.ok) this.applyState(await response.json());
-      } catch (_) { this.onStatus('Monitoring connection interrupted. Reconnect within one minute.'); }
+        if (response.ok && this.active) this.applyState(await response.json());
+      } catch (_) { if (this.watching) this.onStatus('Monitoring connection interrupted. Reconnect within one minute.'); }
     }
 
     applyState(state, signal) {
@@ -229,7 +273,7 @@
         this.show('Assessment stopped', state.reason || 'The assessment is no longer active.', true);
         this.closeMedia();
         this.onStatus('terminated');
-      } else if (state.action === 'warning') {
+      } else if (state.action === 'warning' && this.watching) {
         this.show(`Warning ${state.warnings} of 2`, `${NAMES[signal] || 'A monitoring issue occurred'} A third confirmed violation will stop this assessment.`, false);
         this.onStatus(`Warning ${state.warnings} of 2: ${NAMES[signal] || signal}`);
       }
@@ -251,6 +295,8 @@
 
     stop() {
       this.active = false;
+      this.watching = false;
+      if (!this.terminated) this.dialog.hidden = true;
       clearInterval(this.monitor); clearInterval(this.heartbeatTimer);
       this.closeMedia();
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});

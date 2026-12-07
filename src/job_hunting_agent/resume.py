@@ -353,8 +353,9 @@ def parse_resume(path: str | Path) -> Resume:
         raise FileNotFoundError(f"Resume not found: {resume_path}")
 
     suffix = resume_path.suffix.lower()
+    method = "text"
     if suffix == ".pdf":
-        text = _read_pdf(resume_path)
+        text, method = _read_pdf_with_method(resume_path)
     elif suffix == ".docx":
         text = _read_docx(resume_path)
     elif suffix in {".txt", ".md"}:
@@ -369,6 +370,7 @@ def parse_resume(path: str | Path) -> Resume:
         inferred_skills=extract_skills(normalized),
         inferred_roles=extract_roles(normalized),
         sections=extract_sections(normalized),
+        extraction_method=method,
     )
 
 
@@ -835,6 +837,7 @@ def _skill_section_candidate_lines(text: str) -> list[str]:
             and key not in GENERIC_SKILL_LABELS
             and len(cleaned.split()) <= 3
             and not re.search(r"[.!?]$", merged[-1])
+            and not _is_own_skill_line(merged[-1], cleaned)
         ):
             merged[-1] = f"{merged[-1]} {cleaned}".strip()
             continue
@@ -844,6 +847,21 @@ def _skill_section_candidate_lines(text: str) -> list[str]:
             continue
         merged.append(cleaned)
     return merged
+
+
+@lru_cache(maxsize=1)
+def _known_skill_keys() -> frozenset[str]:
+    return frozenset({_skill_key(skill) for skill in KNOWN_SKILLS} | set(CANONICAL_SKILL_LABELS))
+
+
+def _is_own_skill_line(previous: str, current: str) -> bool:
+    """A sidebar line such as "Machine Learning" is a skill of its own, not the
+    end of the previous line, unless joining them names a different skill."""
+    known = _known_skill_keys()
+    if _skill_key(current) not in known:
+        return False
+    last_term = re.split(r"[,;|•]", previous)[-1].strip()
+    return _skill_key(f"{last_term} {current}") not in known
 
 
 def _is_wrapped_skill_list_line(previous: str, current: str) -> bool:
@@ -955,6 +973,15 @@ def extract_roles(text: str) -> tuple[str, ...]:
 
 
 def _read_pdf(path: Path) -> str:
+    return _read_pdf_with_method(path)[0]
+
+
+# A page with fewer visible characters than this has no usable text layer.
+_MIN_PAGE_CHARS = 40
+
+
+def _read_pdf_with_method(path: Path) -> tuple[str, str]:
+    """PDF text plus how it was read: "text", "columns" (two-column order) or "ocr"."""
     try:
         from pypdf import PdfReader
     except ImportError as exc:
@@ -964,26 +991,85 @@ def _read_pdf(path: Path) -> str:
         reader = PdfReader(str(path))
     except Exception as exc:
         raise ValueError("The PDF could not be opened. Re-export it as a standard text-based PDF or upload the DOCX version.") from exc
+    document = _open_pymupdf(path)
     pages: list[str] = []
-    for page in reader.pages:
-        standard_text = ""
-        layout_text = ""
-        try:
-            standard_text = page.extract_text() or ""
-        except Exception:
-            pass
-        try:
-            layout_text = page.extract_text(extraction_mode="layout") or ""
-        except (TypeError, ValueError, KeyError):
-            pass
-        pages.append(_select_pdf_extraction(standard_text, layout_text))
+    methods: set[str] = set()
+    try:
+        for index, page in enumerate(reader.pages):
+            standard_text = ""
+            layout_text = ""
+            try:
+                standard_text = page.extract_text() or ""
+            except Exception:
+                pass
+            try:
+                layout_text = page.extract_text(extraction_mode="layout") or ""
+            except (TypeError, ValueError, KeyError):
+                pass
+            chosen = _select_pdf_extraction(standard_text, layout_text)
+            mu_page = document[index] if document is not None and index < document.page_count else None
+            if mu_page is not None and _visible_chars(chosen) >= _MIN_PAGE_CHARS:
+                # Two-column layouts are read column by column; single-column
+                # pages keep the extraction above unchanged.
+                columns = _column_text(mu_page, first_page=index == 0)
+                if columns:
+                    chosen = columns
+                    methods.add("columns")
+            elif mu_page is not None and index < _ocr_max_pages():
+                # No text layer: a scanned or photographed resume.
+                recognised = _ocr_text(mu_page, first_page=index == 0)
+                if _visible_chars(recognised) > _visible_chars(chosen):
+                    chosen = recognised
+                    methods.add("ocr")
+            pages.append(chosen)
+    finally:
+        if document is not None:
+            document.close()
     text = "\n".join(pages)
     if not text.strip():
         raise ValueError(
-            "No readable text was found in this PDF. It appears to be scanned or image-only. "
-            "Run OCR or export/upload the original DOCX so the ATS can analyze the resume accurately."
+            "We couldn't read any text in this PDF. It looks like a scanned image. "
+            "Upload the original Word (DOCX) file or a PDF exported from Word or Google Docs."
         )
-    return text
+    method = "ocr" if "ocr" in methods else "columns" if "columns" in methods else "text"
+    return text, method
+
+
+def _visible_chars(value: str) -> int:
+    return len(re.sub(r"\s+", "", value or ""))
+
+
+def _open_pymupdf(path: Path):
+    try:
+        import pymupdf
+
+        return pymupdf.open(str(path))
+    except Exception:
+        return None
+
+
+def _column_text(page, *, first_page: bool) -> str:
+    from .pdf_text import column_page_text
+
+    try:
+        return column_page_text(page, first_page=first_page)
+    except Exception:
+        return ""
+
+
+def _ocr_text(page, *, first_page: bool) -> str:
+    from .pdf_text import ocr_page_text
+
+    try:
+        return ocr_page_text(page, first_page=first_page)
+    except Exception:
+        return ""
+
+
+def _ocr_max_pages() -> int:
+    from .pdf_text import OCR_MAX_PAGES
+
+    return OCR_MAX_PAGES
 
 
 def _select_pdf_extraction(standard: str, layout: str) -> str:

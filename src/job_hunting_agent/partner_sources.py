@@ -118,7 +118,7 @@ def _clean_html(value: str) -> str:
 def _query_pairs(intent: SearchIntent, budget: int) -> list[tuple[str, str]]:
     from .portals import _search_pairs
 
-    return _search_pairs(intent.roles, intent.locations or ("India",), budget)
+    return _search_pairs(intent.query_roles, intent.locations or ("India",), budget)
 
 
 def _is_remote_location(location: str) -> bool:

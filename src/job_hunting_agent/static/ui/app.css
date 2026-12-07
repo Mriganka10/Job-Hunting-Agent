@@ -477,3 +477,43 @@ body.ux { margin: 0; min-height: 100vh; background: var(--ink); color: var(--tex
 .ux .source-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); }
 .ux .source-list li { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
 .ux .source-note { margin: 10px 0 0; max-width: 72ch; }
+
+/* ------------------------------------------- resume autofill and role picker */
+.ux .fill-choice { display: grid; gap: 10px; margin-top: 12px; padding: 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--panel-2); }
+.ux .fill-choice[hidden] { display: none; }
+.ux .fill-choice-title { margin: 0; font-weight: 700; }
+.ux .fill-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.ux .fill-option { display: grid; gap: 4px; padding: 12px 14px; text-align: start; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--panel); color: var(--text); font: 400 13px/1.45 var(--body); cursor: pointer; }
+.ux .fill-option strong { font-size: 15px; }
+.ux .fill-option span { color: var(--muted); }
+.ux .fill-option:hover { border-color: var(--muted); }
+.ux .fill-option:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.ux .fill-option[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.ux .fill-option:disabled { opacity: .6; cursor: progress; }
+.ux .fill-status { margin: 0; font-size: 14px; color: var(--muted); }
+.ux .fill-status:empty { display: none; }
+.ux .fill-status.good { color: var(--good); }
+.ux .fill-status.warn { color: var(--warn); }
+.ux input.autofilled, .ux textarea.autofilled { border-color: var(--good); background: var(--good-soft); }
+
+.ux .role-field { position: relative; display: grid; gap: 6px; font-weight: 600; font-size: 14px; }
+.ux .role-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 44px; padding: 5px 40px 5px 8px; position: relative; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--panel-2); cursor: text; }
+.ux .role-picker:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.ux .role-picker.invalid { border-color: var(--bad); }
+.ux .role-chips { display: contents; list-style: none; margin: 0; padding: 0; }
+.ux .role-chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 4px 4px 10px; border-radius: 999px; background: var(--accent-soft); border: 1px solid rgba(255, 178, 36, .4); font-size: 13px; font-weight: 600; }
+.ux .role-chip button { width: 22px; height: 22px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--text); font-size: 16px; line-height: 1; cursor: pointer; }
+.ux .role-chip button:hover, .ux .role-chip button:focus-visible { background: var(--raised); outline: none; }
+.ux .role-picker input { flex: 1 1 180px; width: auto; min-height: 32px; padding: 4px 6px; border: 0; background: transparent; box-shadow: none; }
+.ux .role-picker input:focus { box-shadow: none; }
+.ux .role-toggle { position: absolute; inset-inline-end: 6px; top: 50%; transform: translateY(-50%); width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
+.ux .role-toggle:hover { background: var(--raised); color: var(--text); }
+.ux .role-list { position: absolute; z-index: 30; inset-inline: 0; top: 100%; margin: 4px 0 0; padding: 6px; max-height: 300px; overflow-y: auto; list-style: none; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--panel); box-shadow: 0 18px 40px rgba(0, 0, 0, .35); }
+.ux .role-list[hidden] { display: none; }
+.ux .role-group { padding: 8px 10px 4px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.ux .role-option { padding: 9px 10px; border-radius: 8px; font-weight: 500; cursor: pointer; }
+.ux .role-option[aria-selected="true"], .ux .role-option:hover { background: var(--raised); }
+.ux .role-option mark { background: transparent; color: var(--accent); font-weight: 700; }
+.ux .role-option.custom { color: var(--muted); font-style: italic; }
+@media (max-width: 640px) { .ux .fill-options { grid-template-columns: 1fr; } }
+.ux .auth-status:empty { display: none; }

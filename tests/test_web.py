@@ -254,7 +254,7 @@ def test_request_otp_requires_verified_ses_recipient_in_production(monkeypatch) 
     response = client.post("/api/auth/request-otp", data={"email": "pending@example.com"})
 
     assert response.status_code == 403
-    assert "not verified yet" in response.json()["detail"]
+    assert "verified yet" in response.json()["detail"]
 
 
 def test_request_otp_uses_ses_provider(monkeypatch) -> None:
@@ -288,7 +288,7 @@ def test_request_otp_fails_closed_when_production_email_is_not_configured(monkey
     response = client.post("/api/auth/request-otp", data={"email": "client@example.com"})
 
     assert response.status_code == 503
-    assert "OTP email delivery" in response.json()["detail"]
+    assert "couldn't send your sign-in code" in response.json()["detail"]
 
 
 def test_home_page_contains_resume_and_profile_inputs() -> None:
@@ -404,7 +404,7 @@ def test_mock_interview_page_and_api_are_personalized() -> None:
     assert 'id="code-language"' in page.text
     assert "codeEditor.setRangeText('  ', start, end, 'end')" in page.text
     assert "item.answer_mode === 'code'" in page.text
-    assert "It runs only in your browser, never on our server." in page.text
+    assert "It runs only in your browser." in page.text
     assert '<option value="plaintext">Other / Plain text</option>' in page.text
     assert "Preparation plan for your next interview" in page.text
     assert "Performance dimensions" in page.text
@@ -968,3 +968,13 @@ def test_run_and_schedule_require_every_mandatory_profile_field() -> None:
     ok = client.post("/api/scheduler/start", data=full, files=resume)
     assert ok.status_code == 200
     assert client.post("/api/scheduler/stop").status_code == 200
+
+
+def test_register_page_shows_only_email_send_link_and_back_to_login() -> None:
+    client = TestClient(app)
+    page = client.get("/register").text
+    card = page.split('<div class="auth-card">', 1)[1].split("</section>", 1)[0]
+    assert 'id="email"' in card and "Send Verification Link" in card and "Back to Login" in card
+    for hidden in ("AWS", "SES", "Amazon"):
+        assert hidden not in page, hidden
+    assert '<div class="notice">' not in card

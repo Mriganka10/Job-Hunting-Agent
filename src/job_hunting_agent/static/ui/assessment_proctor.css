@@ -6,3 +6,11 @@
 .assessment-proctor-dialog button, .assessment-proctor-dialog a { display: inline-flex; align-items: center; margin-top: 10px; min-height: 42px; padding: 8px 18px; border: 0; border-radius: 7px; background: #f59e0b; color: #111827; font: inherit; font-weight: 800; text-decoration: none; cursor: pointer; }
 .assessment-proctor-dialog button[hidden], .assessment-proctor-dialog a[hidden] { display: none; }
 .assessment-camera { display: block; width: 100%; max-height: 210px; object-fit: cover; background: #020617; border: 1px solid #64748b; border-radius: 8px; margin: 10px 0; }
+.assessment-proctor-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; }
+.assessment-proctor-dialog .assessment-proctor-actions button[data-answer="no"] { background: #334155; color: #fff; }
+/* Camera box with an in-place message for the room check. */
+.assessment-camera-box { position: relative; margin: 10px 0; }
+.assessment-camera-box .assessment-camera { margin: 0; min-height: 170px; }
+.assessment-camera-message { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; border-radius: 8px; text-align: center; color: #cbd5e1; background: rgba(2, 6, 23, .55); font-size: 14px; line-height: 1.45; }
+.assessment-camera-message.hidden { display: none; }
+.assessment-camera-message.warn { color: #fde68a; font-weight: 700; background: rgba(2, 6, 23, .78); box-shadow: inset 0 0 0 2px #f59e0b; }

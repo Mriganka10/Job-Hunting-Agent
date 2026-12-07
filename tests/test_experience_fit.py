@@ -84,14 +84,23 @@ def test_half_year_candidate_sees_nothing_above_their_level():
         _lead("About Us Co", "About us: 20 years of history. Requirements: 3+ years of experience."),
         _lead("Unlabelled Co", "Build models for clients."),
     ]
-    assert sorted(_shown(0.5, *jobs)) == ["Fresher Co", "Six Months Co"]
+    # Every verified level above the candidate is removed. The unlabelled
+    # posting names both of the candidate's skills, so it stays, last.
+    assert _shown(0.5, *jobs)[-1] == "Unlabelled Co"
+    assert sorted(_shown(0.5, *jobs)[:-1]) == ["Fresher Co", "Six Months Co"]
 
 
-def test_unlabelled_posting_is_kept_only_when_the_portal_filtered_by_experience():
-    unlabelled = _lead("Unlabelled Co", "Build models for clients.")
-    assert _shown(0.5, unlabelled) == []
-    assert _shown(0.5, replace(unlabelled, source_metadata={"experience_filtered": True})) == ["Unlabelled Co"]
-    assert _shown(3, unlabelled) == ["Unlabelled Co"]
+def test_unlabelled_posting_for_early_careers_needs_two_skills_and_ranks_below_verified():
+    weak = JobLead("api", "Data Scientist", "Weak Co", "Kolkata", "https://jobs.example/weak", "Python for client projects.")
+    assert _shown(0.5, weak) == []  # one skill, level unknown
+    assert _shown(0.5, replace(weak, source_metadata={"experience_filtered": True})) == ["Weak Co"]
+    assert _shown(3, weak) == ["Weak Co"]
+    unlabelled = _lead("Unlabelled Co", "Build models for clients.")  # names Python and Machine Learning
+    verified = _lead("Verified Co", "Experience: 0-1 Yrs.")
+    ranked = rank_job_leads([unlabelled, verified], _intent(0.5), RESUME, SearchConfig(validate_job_links=False))
+    assert [job.company for job in ranked] == ["Verified Co", "Unlabelled Co"]
+    assert ranked[1].match_score <= 65
+    assert "Experience requirement unverified" in ranked[1].match_reasons
 
 
 def test_structured_source_experience_is_used_when_the_text_has_none():
