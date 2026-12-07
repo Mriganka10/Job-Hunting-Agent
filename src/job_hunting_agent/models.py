@@ -25,6 +25,9 @@ class Resume:
     inferred_skills: tuple[str, ...]
     inferred_roles: tuple[str, ...]
     sections: dict[str, str] = field(default_factory=dict)
+    # How the text was read: "text", "columns" (two-column PDF read column by
+    # column) or "ocr" (scanned PDF).
+    extraction_method: str = "text"
 
 
 @dataclass(frozen=True)

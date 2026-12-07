@@ -144,16 +144,19 @@
       note = document.createElement('span');
       note.className = 'field-error';
       note.id = `err-${el.id}`;
-      const anchor = el.id === 'resume' ? el.closest('.dropzone') : el.id === 'consent' ? el.closest('.check') : el;
+      const anchor = el.id === 'resume' ? el.closest('.dropzone') : el.id === 'consent' ? el.closest('.check') : el.id === 'target_roles' ? $('role-picker') : el;
       anchor.insertAdjacentElement('afterend', note);
       el.setAttribute('aria-describedby', note.id);
     }
     note.textContent = message;
     if (el.id === 'resume') el.closest('.dropzone').classList.add('invalid');
+    if (el.id === 'target_roles') $('role-picker').classList.add('invalid');
   }
   function validateForm(forSchedule) {
     const problems = [];
     const add = (el, label, message) => problems.push({ el, label, message: message || label });
+    // A role typed but not yet added with Enter still counts.
+    if (window.ProfileForm) window.ProfileForm.commitPendingRole();
     form.querySelectorAll('[aria-invalid="true"]').forEach(clearFieldError);
     if (form.dataset.hasResume !== 'true' && !(resumeInput.files && resumeInput.files.length)) add(resumeInput, 'Resume', 'Upload your resume');
     form.querySelectorAll('[required][data-label]').forEach((el) => {
@@ -164,6 +167,8 @@
     if (phone.value.trim() && (!/^\+?[0-9][0-9 ()-]{5,20}$/.test(phone.value.trim()) || digits.length < 7 || digits.length > 15)) {
       add(phone, 'Phone', 'Enter a valid phone number (7 to 15 digits, for example +91 98765 43210)');
     }
+    const email = $('email');
+    if (email.value.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.value.trim())) add(email, 'Email', 'Enter a valid email address like name@example.com');
     const years = $('experience_years');
     if (years.value.trim() && !(Number(years.value) >= 0 && Number(years.value) <= 50)) add(years, 'Experience (years)', 'Experience (years) must be a number from 0 to 50');
     const maxJobs = $('max_jobs_per_portal');
@@ -180,7 +185,8 @@
   }
   $('missing-ok').addEventListener('click', () => $('missing-dialog').close());
   $('missing-dialog').addEventListener('close', () => {
-    const first = $($('missing-dialog').dataset.first || '');
+    const firstId = $('missing-dialog').dataset.first || '';
+    const first = firstId === 'target_roles' ? $('role-input') : $(firstId);
     if (!first) return;
     first.scrollIntoView({ block: 'center' });
     first.focus({ preventScroll: true });
@@ -216,7 +222,7 @@
       location.hash = '#overview';
     } catch (error) {
       clearInterval(runTimer);
-      showRunCard(error instanceof Error && error.message ? error.message : 'Run failed. Check the server log and try again.', 'bad');
+      showRunCard(error instanceof Error && error.message ? error.message : 'Run failed. Please try again.', 'bad');
       UI.toast(error.message || 'Run failed.', 'bad');
     } finally {
       setRunning(false);
@@ -479,7 +485,7 @@
 
   function sourceState(job) {
     const attribution = job.source_metadata?.source_type === 'partner_api' ? job.source_metadata?.source_attribution : '';
-    return attribution || (job.source_validated ? 'Validated API' : 'Public discovery');
+    return attribution || (job.source_validated ? 'Verified listing' : 'Public listing');
   }
 
   function leadCard({ job, rank }) {
@@ -582,7 +588,7 @@
   function portalLinksHtml() {
     if (!portalLinks.length) return '';
     const names = { indeed: 'Indeed', foundit: 'Foundit', workindia: 'WorkIndia' };
-    return `<section class="panel"><h3>Search more portals directly</h3><p class="muted" style="margin:6px 0 12px;max-width:72ch">Indeed, Foundit and WorkIndia have no public job API, so these open the same search on their sites. With a Google for Jobs (JSearch) key their listings also appear above.</p><div class="btn-row">${portalLinks.map((link) => `<a class="btn btn-sm" href="${escapeHtml(link.url)}" target="_blank" rel="noreferrer">${escapeHtml(names[link.portal] || link.portal)}: ${escapeHtml(link.label)}</a>`).join('')}</div></section>`;
+    return `<section class="panel"><h3>Search more portals directly</h3><p class="muted" style="margin:6px 0 12px;max-width:72ch">Open the same search on Indeed, Foundit and WorkIndia.</p><div class="btn-row">${portalLinks.map((link) => `<a class="btn btn-sm" href="${escapeHtml(link.url)}" target="_blank" rel="noreferrer">${escapeHtml(names[link.portal] || link.portal)}: ${escapeHtml(link.label)}</a>`).join('')}</div></section>`;
   }
 
   $('filter-text').addEventListener('input', (event) => { filters.text = event.target.value; renderJobs(); });
@@ -626,7 +632,6 @@
               <div><dt>Text extraction</dt><dd>${extractionPercent}%</dd></div>
               <div><dt>Layout</dt><dd>${escapeHtml(layout.score ?? 'not verified')}${layout.score !== undefined ? '/100' : ''}</dd></div>
             </dl>
-            <p class="faint">Semantic provider: ${escapeHtml(report.semantic_provider || 'not applicable')}</p>
           </div>
         </div>
         <hr class="divider">
@@ -639,7 +644,7 @@
         <div class="panel"><h3 style="margin-bottom:12px">Score breakdown</h3><div class="breakdown">${breakdown || '<p class="muted">No breakdown available.</p>'}</div></div>
       </section>
       <section class="split">
-        <div class="panel"><h3 style="margin-bottom:12px">Missing keywords</h3>${missing ? `<div class="chips">${missing}</div>` : '<p class="muted">No configured keywords are missing.</p>'}</div>
+        <div class="panel"><h3 style="margin-bottom:12px">Missing keywords</h3>${missing ? `<div class="chips">${missing}</div>` : '<p class="muted">No important keywords are missing.</p>'}</div>
         <div class="panel"><h3 style="margin-bottom:12px">Strengths</h3><ul class="plain">${strengths || '<li>Run with a job description for a sharper read.</li>'}</ul></div>
       </section>`;
     const draftTemplate = buildDraftTemplate(payload.applications || []);

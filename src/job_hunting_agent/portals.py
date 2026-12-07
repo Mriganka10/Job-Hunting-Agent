@@ -57,6 +57,16 @@ class SearchIntent:
     experience_years: float = 0.0
     profile_summary: str = ""
     job_description: str = ""
+    # Search queries: the target roles, then early-career and alternative
+    # titles for the same jobs ("Junior Data Analyst", "MIS Analyst").
+    search_roles: tuple[str, ...] = ()
+    # Alternative titles for the same jobs; a posting with one of these titles
+    # counts as a role match, ranked a little below an exact target title.
+    related_roles: tuple[str, ...] = ()
+
+    @property
+    def query_roles(self) -> tuple[str, ...]:
+        return self.search_roles or self.roles
 
     @property
     def query(self) -> str:
@@ -135,7 +145,7 @@ class LinkedInAdapter(PortalAdapter):
                                          **_level_filter_metadata(experience_years, "linkedin")},
                     )
                 )
-            if len(leads) >= config.max_jobs_per_portal:
+            if len(leads) >= max(CARDS_PER_SEARCH, config.max_jobs_per_portal):
                 break
         return leads
 
@@ -290,10 +300,16 @@ def _search_pairs(roles: tuple[str, ...], locations: tuple[str, ...], budget: in
     return pairs
 
 
+# LinkedIn and Naukri are queried without an API key; keep their request count modest.
+PUBLIC_PORTAL_TITLES = 6
+# Listings read from one LinkedIn search page (the page holds up to 25).
+CARDS_PER_SEARCH = 25
+
+
 def _search_public_portal(
     adapter: LinkedInAdapter | NaukriAdapter, intent: SearchIntent, config: SearchConfig, fallback_location: str
 ) -> list[JobLead]:
-    pairs = _search_pairs(intent.roles, intent.locations or (fallback_location,), max(8, config.max_jobs_per_portal * 2))
+    pairs = _search_pairs(intent.query_roles[:PUBLIC_PORTAL_TITLES], intent.locations or (fallback_location,), max(8, config.max_jobs_per_portal * 2))
     if not pairs:
         return []
     def fetch(pair: tuple[str, str]) -> list[JobLead]:
@@ -325,13 +341,18 @@ def build_search_intent(resume: Resume, profile: CandidateProfile) -> SearchInte
     skills = _ordered_unique(tuple(canonicalize_skill(skill) for skill in (*profile.skills, *resume.inferred_skills)))
     locations = profile.locations or ("Remote",)
     summary = resume.sections.get("summary", "") if resume.sections else ""
+    from .role_catalog import related_titles, search_titles
+
+    years = max(0.0, profile.experience_years)
     return SearchIntent(
         tuple(roles),
         tuple(skills),
         tuple(locations),
-        max(0.0, profile.experience_years),
+        years,
         summary,
         profile.job_description.strip(),
+        search_roles=search_titles(tuple(roles), years),
+        related_roles=related_titles(tuple(roles)),
     )
 
 
@@ -347,7 +368,7 @@ def rank_job_leads(
         # in it is evidence about the posting's skills or experience.
         description = "" if _is_placeholder_description(job.description) else job.description
         job_text = f"{job.title} {description}"
-        role_fit = _role_fit(intent.roles, job.title, description, intent.skills)
+        role_fit = intent_role_fit(intent, job.title, description)
         skill_fit = _skill_fit(intent.skills, description)
         coverage, missing = _requirement_coverage(intent.skills, description)
         if coverage is not None and len(job_requirement_skills(description)) >= 3:
@@ -374,6 +395,8 @@ def rank_job_leads(
         score = round(100 * (0.30 * role_fit + 0.30 * skill_fit + 0.18 * experience_fit + 0.12 * location_fit + 0.10 * relevance) * seniority_fit)
         if required is None:
             score = min(score, 75)
+            if intent.experience_years < 2 and not job.source_metadata.get("experience_filtered"):
+                score = min(score, UNVERIFIED_EARLY_CAREER_CAP)
         if job.source_metadata.get("detail_unavailable"):
             score = min(score, 60)
         reasons = _match_reasons(role_fit, skill_fit, location_fit, experience_fit, required, intent, job, upper)
@@ -749,7 +772,7 @@ def _is_eligible(job: JobLead, intent: SearchIntent, config: SearchConfig | None
         # the user knows to confirm skills on the posting itself.
         return bool(
             job.source_metadata.get("detail_unavailable")
-            and _role_fit(intent.roles, job.title, "", intent.skills) >= 0.6
+            and intent_role_fit(intent, job.title, "") >= 0.6
             and _location_fit(intent.locations, job.location, job.workplace_mode) >= 0.7
             and _seniority_alignment(job.title, intent.experience_years) >= 0.8
             # The title is the only seniority evidence: "Principal", "Lead" or
@@ -758,7 +781,7 @@ def _is_eligible(job: JobLead, intent: SearchIntent, config: SearchConfig | None
             and job.company.strip()
             and job.company.casefold() not in {"linkedin", "naukri", "naukri employer", "naukri search results", "linkedin search results"}
         )
-    if _role_fit(intent.roles, job.title, job.description, intent.skills) < 0.38:
+    if intent_role_fit(intent, job.title, job.description) < 0.38:
         return False
     if intent.skills and _skill_fit(intent.skills, job.description) <= 0:
         return False
@@ -779,11 +802,33 @@ def _is_eligible(job: JobLead, intent: SearchIntent, config: SearchConfig | None
     if _seniority_alignment(job.title, intent.experience_years) < 0.8:
         return False
     if job.required_experience is None:
-        # Early careers: a posting that states no level is a guess, and most
-        # unlabelled postings are not entry level. Keep it only when the
-        # portal itself filtered the search by the candidate's experience.
-        return intent.experience_years >= 2 or bool(job.source_metadata.get("experience_filtered"))
+        if intent.experience_years >= 2 or job.source_metadata.get("experience_filtered"):
+            return True
+        # Early careers: many postings never state a level. Keep one when its
+        # title is junior, or when it names at least two of the candidate's
+        # skills. Senior titles and "expert"/"mid-senior" postings were already
+        # removed above; the lead is labelled "Experience requirement
+        # unverified" and scored below verified matches.
+        return bool(_JUNIOR_TITLE.search(job.title)) or len(matched_candidate_skills(intent.skills, job.description)) >= UNVERIFIED_MIN_SKILLS
     return job.required_experience <= intent.experience_years + _experience_tolerance(intent.experience_years)
+
+
+# An early-career lead whose level is not stated needs this many of the
+# candidate's skills in the posting, and its score stays below verified leads.
+UNVERIFIED_MIN_SKILLS = 2
+UNVERIFIED_EARLY_CAREER_CAP = 65
+
+
+RELATED_ROLE_WEIGHT = 0.85
+
+
+def intent_role_fit(intent: SearchIntent, title: str, description: str) -> float:
+    """Role match against the target roles, or (slightly lower) their alternative titles."""
+    fit = _role_fit(intent.roles, title, description, intent.skills)
+    if fit >= RELATED_ROLE_WEIGHT or not intent.related_roles:
+        return fit
+    related = _role_fit(intent.related_roles, title, description, intent.skills)
+    return max(fit, round(RELATED_ROLE_WEIGHT * related, 3))
 
 
 _NUMBER_WORDS = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "twelve": 12, "fifteen": 15}

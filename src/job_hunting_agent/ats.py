@@ -11,8 +11,10 @@ from .ats_semantic import SemanticMatch, semantic_similarity
 from .models import AtsReport, CandidateProfile, Resume
 from .resume import KNOWN_SKILLS, canonicalize_skill, detect_sections, extract_sections
 
-ATS_SCORER_VERSION = "ats-2026.10"
-CATEGORY_WEIGHTS = {"Structure": 20, "Skills & Keywords": 30, "Experience & Projects": 35, "Writing Quality": 15}
+ATS_SCORER_VERSION = "ats-2026.12"
+# Formatting (Structure) carries less weight than content: a recruiter's ATS
+# ranks on skills and evidence, so layout alone should not move a score much.
+CATEGORY_WEIGHTS = {"Structure": 14, "Skills & Keywords": 34, "Experience & Projects": 37, "Writing Quality": 15}
 SECTION_POINTS = {"contact": 2, "summary": 3, "education": 3, "experience": 3, "projects": 2, "skills": 3, "certifications": 1.5, "achievements": 1.5}
 ACTION_VERBS = {
     "achieved", "analyze", "analyzed", "applied", "apply", "assisted", "automated", "build", "built", "conducted", "contributed", "created", "delivered", "designed",
@@ -79,6 +81,21 @@ def score_resume(resume: Resume, profile: CandidateProfile) -> AtsReport:
     structure, structure_detail = _score_structure(resume.text, sections, profile, layout, weights[0], role_profile)
     if requirements.education_status == "missing":
         structure = max(0, structure - 1)
+    method = getattr(resume, "extraction_method", "text") or "text"
+    file_notes: list[str] = []
+    if method == "ocr":
+        # We read it with OCR, but many employer ATS cannot read image-only PDFs.
+        structure = max(0, structure - max(2, round(weights[0] * 0.2)))
+        file_notes.append(
+            "Your resume is a scanned image. We read it with text recognition, but many company ATS cannot. "
+            "Upload a PDF exported from Word or Google Docs, or the DOCX file."
+        )
+    elif method == "columns":
+        file_notes.append(
+            "Your resume uses two columns. We read it in the right order, but some company ATS mix up columns; "
+            "a single-column version is the safest choice."
+        )
+    structure_detail["extraction_method"] = method
     keywords, matched, missing, similarity, keyword_detail = _score_keywords(
         resume.text,
         desired,
@@ -116,10 +133,17 @@ def score_resume(resume: Resume, profile: CandidateProfile) -> AtsReport:
     if writing / weights[3] >= 0.8: strengths.append("Bullets are concise, action-oriented, and readable.")
     else: improvements.extend(writing_detail.get("recommendations", []))
     layout_issues = [str(item) for item in layout.get("issues", [])]
+    if method == "ocr":  # Already explained by the scanned-resume note.
+        layout_issues = [item for item in layout_issues if "image-heavy" not in item]
     improvements.extend(layout_issues)
     # Recruiter screening risks first: they decide whether a human reads the resume.
-    improvements = [*requirements.screening_risks, *improvements]
+    # A scanned file is the first thing to fix; the two-column note is advice, so it goes last.
+    leading = file_notes if method == "ocr" else []
+    trailing = file_notes if method == "columns" else []
+    improvements = [*leading, *requirements.screening_risks, *improvements, *trailing]
     extraction_confidence = _extraction_confidence(resume.text, sections, layout)
+    if method == "ocr":
+        extraction_confidence = round(max(0.15, extraction_confidence * 0.85), 3)
     semantic_confidence = float(keyword_detail.get("semantic_confidence", 0.7 if not jd else 0.5))
     evidence_confidence = min(1.0, 0.45 + min(0.35, float(evidence_detail.get("bullet_count", 0)) * 0.04) + (0.15 if evidence_detail.get("date_ranges_present") else 0))
     score_confidence = _score_confidence(

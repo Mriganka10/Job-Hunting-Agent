@@ -9,6 +9,7 @@ import os
 import re
 import secrets
 import smtplib
+import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -452,6 +453,17 @@ def _validated_email(email: str) -> str:
     return normalized
 
 
+def _contact_email(email: str, user_email: str) -> str:
+    """Email shown on the resume and recruiter emails.
+
+    Defaults to the sign-in email; a different address typed in the form (or
+    filled from the resume) is used when it is valid. Storage, quotas and
+    sessions always stay keyed by the sign-in email.
+    """
+    value = (email or "").strip()
+    return _validated_email(value) if value else normalize_email(user_email)
+
+
 def _session_token(email: str) -> str:
     payload = json.dumps({"email": normalize_email(email), "iat": int(time.time())}, separators=(",", ":")).encode("utf-8")
     payload_b64 = base64.urlsafe_b64encode(payload).decode("ascii").rstrip("=")
@@ -555,7 +567,7 @@ def _start_ses_email_verification(email: str) -> dict:
         save_email_verification(normalized, status, detail=f"SES verification request did not complete: {exc}")
         if status.upper() in {"PENDING", "TEMPORARY_FAILURE"}:
             return {"status": "pending", "email": normalized, "provider": "ses", "ses_status": status}
-        raise HTTPException(status_code=503, detail="Unable to start AWS SES email verification. Please try again later.") from exc
+        raise HTTPException(status_code=503, detail="We couldn't send the verification email right now. Please try again in a few minutes.") from exc
     return {"status": "pending", "email": normalized, "provider": "ses", "ses_status": "PENDING"}
 
 
@@ -622,11 +634,11 @@ def request_otp(request: Request, email: Annotated[str, Form()] = "") -> dict:
     enforce_limit("otp_request_email", normalized)
     if EMAIL_PROVIDER == "ses" and not DEV_RETURN_OTP:
         if not _ses_sender_configured():
-            raise HTTPException(status_code=503, detail="OTP email delivery is not configured or failed. Please try again later.")
+            raise HTTPException(status_code=503, detail="We couldn't send your sign-in code right now. Please try again in a few minutes.")
         if not _ses_email_verified(normalized):
             raise HTTPException(
                 status_code=403,
-                detail="This email is not verified yet. Use New User Registration first, then request OTP after clicking the AWS verification link.",
+                detail="This email isn't verified yet. Use New User Registration, click the link in the verification email, then request your sign-in code here.",
             )
     otp = f"{secrets.randbelow(1_000_000):06d}"
     expires_at = datetime.now(timezone.utc) + timedelta(minutes=OTP_TTL_MINUTES)
@@ -634,7 +646,7 @@ def request_otp(request: Request, email: Annotated[str, Form()] = "") -> dict:
     sent = _send_otp_email(normalized, otp)
     metrics.emit("otp_requested", user_email=normalized, delivered=bool(sent))
     if not sent and not DEV_RETURN_OTP:
-        raise HTTPException(status_code=503, detail="OTP email delivery is not configured or failed. Please try again later.")
+        raise HTTPException(status_code=503, detail="We couldn't send your sign-in code right now. Please try again in a few minutes.")
     response = {
         "status": "sent",
         "email": normalized,
@@ -654,11 +666,11 @@ def register_email(request: Request, email: Annotated[str, Form()] = "") -> dict
     status = (current or {}).get("status", "")
     if status.upper() == "SUCCESS" or (EMAIL_PROVIDER == "ses" and _ses_email_verified(normalized)):
         ensure_user(normalized)
-        return {"status": "verified", "email": normalized, "message": "Email is already verified. You can return to login and request an OTP."}
+        return {"status": "verified", "email": normalized, "message": "This email is already verified. Go back to login and request your sign-in code."}
     result = _start_ses_email_verification(normalized)
     result["message"] = (
-        "AWS SES verification email requested. Open that email and click the verification link, "
-        "then return to login and request OTP."
+        "Verification link sent. Open the email, click the link, "
+        "then go back to login and request your sign-in code."
     )
     return result
 
@@ -1279,6 +1291,60 @@ def admin_metrics_page(job_agent_session: str | None = Cookie(default=None, alia
     return _localized(render(user_email), jha_lang)
 
 
+MAX_EXTRACT_BYTES = 10 * 1024 * 1024
+
+
+@app.post("/api/resume/extract")
+async def extract_resume_details(
+    resume: Annotated[UploadFile | None, File()] = None,
+    job_agent_session: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+) -> dict:
+    """Read Name, Email, Phone and Skills from an uploaded resume ("Fill from my resume").
+
+    The file is parsed in a temporary folder and deleted; it is not saved as
+    the user's resume. The run still uploads it as before.
+    """
+    user_email = require_user(job_agent_session)
+    if not resume or not resume.filename:
+        raise HTTPException(status_code=400, detail="Choose a resume file first.")
+    suffix = Path(resume.filename).suffix.lower()
+    if suffix not in {".pdf", ".docx", ".txt", ".md"}:
+        raise HTTPException(status_code=400, detail="Upload a PDF, DOCX, TXT, or MD resume.")
+    enforce_limit("resume_extract", user_email)
+    data = await resume.read(MAX_EXTRACT_BYTES + 1)
+    if len(data) > MAX_EXTRACT_BYTES:
+        raise HTTPException(status_code=413, detail="This file is larger than 10 MB. Upload a smaller resume.")
+    if not data:
+        raise HTTPException(status_code=400, detail="This file is empty.")
+
+    def _parse() -> dict:
+        from .profile_extract import extract_profile_details
+        from .resume import parse_resume
+
+        with tempfile.TemporaryDirectory(prefix="resume-extract-") as folder:
+            path = Path(folder) / f"resume{suffix}"
+            path.write_bytes(data)
+            return extract_profile_details(parse_resume(path))
+
+    try:
+        details = await run_in_threadpool(_parse)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:  # A damaged file must not become a 500 page.
+        raise HTTPException(status_code=422, detail="We couldn't read this file. Upload a PDF or DOCX version of your resume.") from exc
+    metrics.emit("resume_details_extracted", user_email=user_email, found=len(details["found"]))
+    return details
+
+
+@app.get("/api/roles")
+def role_suggestions(job_agent_session: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None) -> dict:
+    """Job titles for the Target roles suggestions; filtered in the browser as the user types."""
+    require_user(job_agent_session)
+    from .role_catalog import catalog_payload
+
+    return catalog_payload()
+
+
 @app.get("/api/usage")
 def usage_this_week(job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
     """This calendar week's mock interview and mock test usage for the signed-in account."""
@@ -1337,7 +1403,7 @@ async def run_now(
     experience_years: Annotated[str, Form()] = "",
     job_description: Annotated[str, Form()] = "",
     application_mode: Annotated[str, Form()] = "draft",
-    max_jobs_per_portal: Annotated[int, Form()] = 10,
+    max_jobs_per_portal: Annotated[int, Form()] = 15,
     daily_at: Annotated[str, Form()] = "",
     daily_timezone: Annotated[str, Form()] = SCHEDULE_TIMEZONE,
     start_daily: Annotated[bool, Form()] = False,
@@ -1351,7 +1417,7 @@ async def run_now(
     stored_resume = await resolve_resume(resume, user_email)
     config = _config_for_user(user_email, build_config_from_form(
         name=name,
-        email=user_email,
+        email=_contact_email(email, user_email),
         phone=phone,
         linkedin_profile_url=linkedin_profile_url,
         naukri_profile_url=naukri_profile_url,
@@ -1408,7 +1474,7 @@ async def start_scheduler(
     experience_years: Annotated[str, Form()] = "",
     job_description: Annotated[str, Form()] = "",
     application_mode: Annotated[str, Form()] = "draft",
-    max_jobs_per_portal: Annotated[int, Form()] = 10,
+    max_jobs_per_portal: Annotated[int, Form()] = 15,
     daily_at: Annotated[str, Form()] = "",
     daily_timezone: Annotated[str, Form()] = SCHEDULE_TIMEZONE,
     consent: Annotated[bool, Form()] = False,
@@ -1423,7 +1489,7 @@ async def start_scheduler(
     stored_resume = await resolve_resume(resume, user_email)
     config = _config_for_user(user_email, build_config_from_form(
         name=name,
-        email=user_email,
+        email=_contact_email(email, user_email),
         phone=phone,
         linkedin_profile_url=linkedin_profile_url,
         naukri_profile_url=naukri_profile_url,
@@ -2205,7 +2271,7 @@ def _profile_for_user(user_email: str) -> dict:
         "skills": "",
         "experience_years": 0,
         "job_description": "",
-        "max_jobs_per_portal": 10,
+        "max_jobs_per_portal": 15,
         "application_mode": "draft",
         "daily_at": "",
         "resume_name": "",
@@ -2228,7 +2294,7 @@ def _profile_view(payload: dict, stored: dict) -> dict:
         "skills": ", ".join(profile.get("skills") or ()),
         "experience_years": max(0.0, float(profile.get("experience_years", 0) or 0)),
         "job_description": str(profile.get("job_description", "") or ""),
-        "max_jobs_per_portal": int(search.get("max_jobs_per_portal", 10)),
+        "max_jobs_per_portal": int(search.get("max_jobs_per_portal", 15)),
         "application_mode": application.get("mode", "draft"),
         "resume_name": stored.get("resume_name") or Path(stored.get("resume_path") or "").name,
         "resume_uri": stored.get("resume_uri") or "",
@@ -2538,7 +2604,7 @@ def preview_interviewer_accent(
     user_email = require_user(job_agent_session)
     voice = _accent_for_region(str(payload.get("region") or "India"))
     if not AZURE_SPEECH_KEY or not AZURE_SPEECH_REGION:
-        raise HTTPException(status_code=503, detail="Regional neural speech requires Azure Speech configuration.")
+        raise HTTPException(status_code=503, detail="This interviewer voice isn't available right now. Questions are still shown as text.")
     enforce_limit("speech", user_email)  # previews call Azure too; same hourly budget
     try:
         audio = _azure_speech_audio(
@@ -2557,7 +2623,7 @@ def mock_interview_speech(
     user_email = require_user(job_agent_session)
     enforce_limit("speech", user_email)
     if not AZURE_SPEECH_KEY or not AZURE_SPEECH_REGION:
-        raise HTTPException(status_code=503, detail="Azure neural speech is not configured.")
+        raise HTTPException(status_code=503, detail="This interviewer voice isn't available right now. Questions are still shown as text.")
     session_id = int(payload.get("session_id") or 0)
     question_id = str(payload.get("question_id") or "")
     session = mock_interview_session(user_email, session_id)
@@ -2754,7 +2820,7 @@ def _config_from_payload(payload: dict) -> AppConfig:
             job_description=str(profile.get("job_description", "") or ""),
         ),
         search=SearchConfig(
-            max_jobs_per_portal=int(search.get("max_jobs_per_portal", 10)),
+            max_jobs_per_portal=int(search.get("max_jobs_per_portal", 15)),
             freshness_days=int(search.get("freshness_days", 14)),
             include_remote=bool(search.get("include_remote", True)),
             validate_job_links=bool(search.get("validate_job_links", True)),
@@ -2901,7 +2967,7 @@ def _login_page() -> str:
     });
 """
     return _auth_page(
-        "Sign in", "Your job search, run like a pipeline.",
+        "Sign in", "Your whole job search in one place.",
         "Sign in with an email OTP to access resume scoring, job discovery, recruiter draft templates, practice and daily run history.",
         card, script,
     )
@@ -2910,13 +2976,11 @@ def _login_page() -> str:
 def _register_page() -> str:
     card = r"""
         <h2>New User Registration</h2>
-        <p class="muted">Enter your email address. AWS will send a verification email with a link that approves this address for sign-in codes.</p>
         <form id="register-form" novalidate>
           <label class="field" for="email"><span class="field-label">Email <span class="req" aria-hidden="true">*</span></span><input id="email" name="email" type="email" autocomplete="email" maxlength="254" placeholder="name@example.com" pattern="^[^\s@]+@[^\s@]+\.[^\s@]{2,}$" required autofocus></label>
           <button class="btn btn-primary" id="register-submit" type="submit">Send Verification Link</button>
         </form>
         <p id="status" class="auth-status" role="status" aria-live="polite"></p>
-        <div class="notice"><span>After clicking the AWS verification link, come back to the login page and click Send OTP.</span></div>
         <a class="btn" href="/login">Back to Login</a>
 """
     script = r"""
@@ -2933,12 +2997,12 @@ def _register_page() -> str:
       }
       const button = document.getElementById('register-submit');
       button.disabled = true;
-      setStatus('Requesting the AWS verification email…');
+      setStatus('Sending verification link…');
       try {
         const response = await fetch('/api/auth/register-email', { method: 'POST', body: new FormData(form) });
         const payload = await UI.payloadOf(response);
         if (!response.ok) { setStatus(payload.detail || 'Unable to request verification right now.', 'bad'); return; }
-        setStatus(payload.message || 'Verification email requested. Check your inbox.', 'good');
+        setStatus(payload.message || 'Verification link sent. Check your inbox.', 'good');
       } catch (_) {
         setStatus('Unable to reach the server. Please try again.', 'bad');
       } finally {
@@ -2948,7 +3012,7 @@ def _register_page() -> str:
 """
     return _auth_page(
         "Verify your email", "Verify once, sign in with a code after.",
-        "New users verify their email once through AWS SES. After verification, return to login and request your OTP normally.",
+        "Verify your email once, then sign in any time with a one-time code.",
         card, script,
     )
 
@@ -2962,7 +3026,7 @@ def _mock_interview_page(user_email: str) -> str:
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Virtual Mock Interview - Job Hunting Agent</title>
-  <link rel="stylesheet" href="/static/ui/assessment_proctor.css?v=1">
+  <link rel="stylesheet" href="/static/ui/assessment_proctor.css?v=20261207">
   <style>
     :root {{ font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; --ink:#142033; --muted:#8ca0bd; --blue:#2563eb; --line:#29405f; --green:#22c55e; --gold:#f59e0b; --panel:rgba(13, 25, 43, .92); --panel2:rgba(17, 31, 52, .96); }}
     * {{ box-sizing: border-box; }}
@@ -3007,6 +3071,7 @@ def _mock_interview_page(user_email: str) -> str:
     .camera-card {{ position:relative; background:#020617; }}
     video {{ width:100%; height:100%; object-fit:cover; display:block; background:#111827; }}
     .camera-placeholder {{ position:absolute; inset:0; display:grid; place-items:center; padding:16px; color:#cbd5e1; text-align:center; background:linear-gradient(135deg,#0f172a,#1e293b); }}
+    .camera-placeholder.warn {{ background:rgba(15,23,42,.72); color:#fde68a; font-weight:700; box-shadow:inset 0 0 0 2px #f59e0b; }}
     .camera-label {{ position:absolute; left:10px; bottom:10px; padding:5px 8px; border-radius:999px; background:rgba(2,6,23,.78); color:#fff; font-size:12px; font-weight:900; }}
     .answer-area {{ display:flex; flex-direction:column; min-height:0; }}
     .mic-orb {{ width:58px; height:58px; margin:16px auto 10px; border-radius:50%; display:grid; place-items:center; color:#fff; background:radial-gradient(circle,#38bdf8,#2563eb); box-shadow:0 0 0 10px rgba(37,99,235,.14); font-weight:950; }}
@@ -3147,7 +3212,7 @@ def _mock_interview_page(user_email: str) -> str:
               <div class="editor-toolbar">
                 <div>
                   <label for="code-editor">Code response</label>
-                  <p class="editor-note">Coding problems: press Run sample tests to check your code. It runs only in your browser, never on our server.</p>
+                  <p class="editor-note">Coding problems: press Run sample tests to check your code. It runs only in your browser.</p>
                 </div>
                 <div>
                   <label for="code-language">Language</label>
@@ -3184,7 +3249,7 @@ def _mock_interview_page(user_email: str) -> str:
   </main>
   <script src="/static/code_runner.js"></script>
   <script src="/static/interview_coding.js"></script>
-  <script src="/static/ui/assessment_proctor.js?v=2"></script>
+  <script src="/static/ui/assessment_proctor.js?v=20261207"></script>
   <script>
     const startBtn = document.getElementById('start-btn');
     const stopBtn = document.getElementById('stop-btn');
@@ -3243,6 +3308,7 @@ def _mock_interview_page(user_email: str) -> str:
       if (!session && message !== 'terminated') cameraCheckStatus.textContent = message;
     }}, () => cameraPlaceholder.classList.add('hidden'));
     let cameraReady = false;
+    let finishing = false;
     let interviewerAudio = null;
     function escapeHtml(value) {{
       return String(value).replace(/[&<>"']/g, (char) => ({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}}[char]));
@@ -3260,7 +3326,7 @@ def _mock_interview_page(user_email: str) -> str:
       proctored.stop();
       cameraReady = false;
       cameraPlaceholder.textContent = 'Camera and microphone checks are required before starting.';
-      cameraPlaceholder.classList.remove('hidden');
+      cameraPlaceholder.classList.remove('hidden', 'warn');
       cameraBtn.textContent = 'Check Camera & Microphone';
       cameraCheckStatus.textContent = 'Check your camera and microphone before starting.';
     }}
@@ -3268,22 +3334,24 @@ def _mock_interview_page(user_email: str) -> str:
       cameraBtn.disabled = true;
       cameraReady = false;
       cameraCheckStatus.textContent = 'Connecting to camera and microphone...';
+      cameraPlaceholder.textContent = 'Connecting to your camera and microphone…';
+      cameraPlaceholder.classList.remove('warn');
       try {{
         await proctored.enable();
         cameraReady = true;
         cameraPlaceholder.classList.add('hidden');
+        cameraPlaceholder.classList.remove('warn');
         cameraBtn.textContent = 'Recheck Devices';
       }} catch (error) {{
         cameraReady = false;
         const message = error.message || 'Camera and microphone check failed.';
         cameraCheckStatus.textContent = message;
-        statusText.textContent = message;
+        // The reason is shown over the camera preview, where the user is looking.
+        cameraPlaceholder.textContent = message;
+        cameraPlaceholder.classList.add('warn');
+        cameraPlaceholder.classList.remove('hidden');
         if (proctored.stream?.getVideoTracks().some(track => track.readyState === 'live')) {{
-          cameraPlaceholder.classList.add('hidden');
           cameraBtn.textContent = 'Recheck Devices';
-        }} else {{
-          cameraPlaceholder.textContent = message;
-          cameraPlaceholder.classList.remove('hidden');
         }}
       }}
       finally {{ cameraBtn.disabled = false; }}
@@ -3335,7 +3403,7 @@ def _mock_interview_page(user_email: str) -> str:
       if (!voice) {{
         speakBtn.disabled = true;
         accentLabel.textContent = `${{session.accent}} · compatible voice unavailable`;
-        statusText.textContent = `The selected ${{session.accent}} female voice is unavailable. Configure Azure Speech or install a matching regional female voice. Text questions remain available.`;
+        statusText.textContent = `The ${{session.accent}} interviewer voice isn't available right now. You can read each question on screen.`;
         return;
       }}
       const utterance = new SpeechSynthesisUtterance(text);
@@ -3476,9 +3544,13 @@ def _mock_interview_page(user_email: str) -> str:
     }}
     async function startInterview() {{
       if (!cameraReady) {{
-        const message = 'Complete the camera and microphone room check first. If it failed, adjust your setup and click Recheck Devices.';
+        const message = 'Check your camera and microphone first. Click Check Camera & Microphone, allow access, and keep your face in view.';
         cameraCheckStatus.textContent = message;
-        statusText.textContent = message;
+        // Shown inside the camera box, where the user's face should appear.
+        cameraPlaceholder.textContent = message;
+        cameraPlaceholder.classList.add('warn');
+        cameraPlaceholder.classList.remove('hidden');
+        cameraPlaceholder.scrollIntoView({{ block: 'nearest', behavior: 'smooth' }});
         return;
       }}
       try {{ await proctored.enterFullscreen(); }}
@@ -3614,23 +3686,43 @@ def _mock_interview_page(user_email: str) -> str:
       }}
     }}
     async function finishInterview() {{
-      if (!session) return;
+      if (!session || finishing) return;
+      finishing = true;
+      // The answers are final from here: leaving fullscreen while the scorecard
+      // is built is not a monitoring violation.
+      proctored.suspend();
       clearInterval(timerId);
       progressBar.style.width = '100%';
       setInterviewActive(false);
       statusText.textContent = 'Interview completed. Building your performance scorecard.';
-      const response = await fetch('/api/mock-interview/complete', {{
-        method: 'POST',
-        headers: {{'Content-Type': 'application/json'}},
-        body: JSON.stringify({{session_id: session.session_id, questions: session.questions, answers}})
-      }});
-      const payload = await response.json();
-      if (!response.ok) {{
-        statusText.textContent = payload.detail || 'Unable to save interview.';
+      let response = null;
+      let payload = {{}};
+      try {{
+        response = await fetch('/api/mock-interview/complete', {{
+          method: 'POST',
+          headers: {{'Content-Type': 'application/json'}},
+          body: JSON.stringify({{session_id: session.session_id, questions: session.questions, answers}})
+        }});
+        payload = await response.json().catch(() => ({{}}));
+      }} catch (error) {{
+        response = null;
+      }}
+      finishing = false;
+      if (!response || !response.ok) {{
+        statusText.textContent = (payload && payload.detail) || 'Unable to save interview. Check your connection and click End again.';
+        if (response && response.status === 409) {{
+          // The attempt is no longer active on the server; it cannot be resumed.
+          stopCamera();
+          session = null;
+          return;
+        }}
+        setInterviewActive(true);
+        timerId = setInterval(tickTimer, 1000);
+        proctored.resume();
         return;
       }}
-      renderScorecard(payload.scorecard);
       stopCamera();
+      renderScorecard(payload.scorecard);
       loadHistory();
       loadQuota();
     }}
@@ -3718,9 +3810,9 @@ def _mock_interview_page(user_email: str) -> str:
       const available = accentCatalog.tts_provider === 'azure' || browserVoice;
       previewAccent.disabled = !available;
       voiceAvailability.textContent = accentCatalog.tts_provider === 'azure'
-        ? `${{selected.label}} · Sarah · Neural voice configured`
+        ? `${{selected.label}} · Sarah · Voice ready`
         : browserVoice ? `${{selected.label}} · ${{browserVoice.name}}`
-        : `${{selected.label}} female voice unavailable on this device. Azure Speech is required for all six regional voices.`;
+        : `${{selected.label}} voice isn't available on this device. Questions are still shown as text.`;
     }}
     async function loadAccentCatalog() {{
       try {{
@@ -3798,7 +3890,7 @@ _MOCK_TEST_PAGE = r"""<!doctype html>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mock Test - Job Hunting Agent</title>
-  <link rel="stylesheet" href="/static/ui/assessment_proctor.css">
+  <link rel="stylesheet" href="/static/ui/assessment_proctor.css?v=20261207">
   <style>
     :root { font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; --blue:#2563eb; --green:#22c55e; --red:#ef4444; --amber:#f59e0b; --line:rgba(148,163,184,.3); --panel:rgba(13,25,43,.92); --muted:#9fb1cc; }
     * { box-sizing: border-box; }
@@ -3954,7 +4046,7 @@ _MOCK_TEST_PAGE = r"""<!doctype html>
               <button type="button" class="btn primary" id="start-button">Start Mock Test</button>
               <span class="muted" id="setup-status"></span>
             </div>
-            <div id="test-camera-slot"><video class="assessment-camera" id="test-camera" autoplay muted playsinline></video></div>
+            <div id="test-camera-slot"><div class="assessment-camera-box" id="test-camera-box"><video class="assessment-camera" id="test-camera" autoplay muted playsinline></video><div class="assessment-camera-message" id="test-camera-message" role="status" aria-live="polite">Click Check Camera &amp; Microphone to see your camera here.</div></div></div>
             <p class="muted">Camera, microphone, one visible face, adequate lighting, and fullscreen are required. Two warnings are allowed; a third confirmed violation stops the assessment. By starting, you agree to local camera checks; event names and warning counts are saved, not video or audio.</p>
             <p class="muted" id="quota-note" role="status" style="margin:8px 0 0;font-size:13px"></p>
             <div id="setup-error" class="notice error hidden" role="alert"></div>
@@ -3963,7 +4055,7 @@ _MOCK_TEST_PAGE = r"""<!doctype html>
             <h3>How it works</h3>
             <ul class="rules">
               <li>One correct answer per question; no negative marking.</li>
-              <li>The timer runs on the server. The test auto-submits when time is up.</li>
+              <li>The test submits automatically when time is up.</li>
               <li>Move between questions freely and mark any for review.</li>
               <li>Your answers are saved in this browser; a stopped attempt cannot resume.</li>
               <li>Answers and explanations are shown only after you submit.</li>
@@ -4000,6 +4092,7 @@ _MOCK_TEST_PAGE = r"""<!doctype html>
             <div class="palette" id="palette"></div>
             <div class="legend"><span class="l-answered">Answered</span><span>Not answered</span><span class="l-marked">Marked for review</span></div>
             <div class="actions"><button type="button" class="btn success" id="submit-button" style="width:100%">Submit Test</button></div>
+            <p class="error hidden" id="submit-error" role="alert" style="margin:8px 0 0"></p>
             <p class="kbd">Shortcuts: 1–4 or A–D to answer · ← → to move · M to mark</p>
           </aside>
         </div>
@@ -4050,12 +4143,22 @@ _MOCK_TEST_PAGE = r"""<!doctype html>
       </section>
     </section>
   </main>
-  <script src="/static/ui/assessment_proctor.js"></script>
+  <script src="/static/ui/assessment_proctor.js?v=20261207"></script>
   <script>
     const LETTERS = ['A', 'B', 'C', 'D'];
     const state = { options: null, length: 'standard', test: null, current: 0, answers: {}, marked: {}, seconds: {}, enteredAt: 0, deadline: 0, timerId: 0, submitting: false, filter: 'all', lastSetup: null };
     const $ = (id) => document.getElementById(id);
     let cameraReady = false;
+    // Messages about the camera check are shown inside the camera box itself,
+    // where the user is already looking, instead of at the bottom of the page.
+    function cameraMessage(message, warn = false) {
+      const box = $('test-camera-message');
+      box.textContent = message || '';
+      box.classList.toggle('hidden', !message);
+      box.classList.toggle('warn', Boolean(message) && warn);
+      box.setAttribute('role', warn ? 'alert' : 'status');
+      if (message && warn) $('test-camera-box').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
     const proctored = new AssessmentProctor($('test-camera'), (message) => {
       if (message === 'terminated') {
         if (state.test) clearProgress(state.test.test_id);
@@ -4064,8 +4167,11 @@ _MOCK_TEST_PAGE = r"""<!doctype html>
         clearInterval(state.timerId);
         $('test-view').querySelectorAll('button').forEach(button => button.disabled = true);
         $('setup-status').textContent = 'Assessment stopped after the third warning. This attempt cannot continue.';
+      } else if (!state.test) {
+        // Before the test starts, check progress belongs in the camera box.
+        cameraMessage(cameraReady ? '' : message, false);
       } else $('setup-status').textContent = message;
-    });
+    }, () => cameraMessage(''));
     function escapeHtml(value) {
       return String(value ?? '').replace(/[&<>"']/g, (ch) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'}[ch]));
     }
@@ -4166,7 +4272,10 @@ _MOCK_TEST_PAGE = r"""<!doctype html>
       }
     }
     async function startTest(setup) {
-      if (!cameraReady) { setError('Check camera and microphone first.'); return; }
+      if (!cameraReady) {
+        cameraMessage('Check your camera and microphone first. Click Check Camera & Microphone above, allow access, and keep your face in view.', true);
+        return;
+      }
       try { await proctored.enterFullscreen(); }
       catch (error) { setError(error.message || 'Fullscreen is required.'); return; }
       setError('');
@@ -4201,7 +4310,8 @@ _MOCK_TEST_PAGE = r"""<!doctype html>
     // ---------- test runner ----------
     function beginTest(test) {
       state.test = test;
-      $('test-camera-active-slot').appendChild($('test-camera'));
+      $('test-camera-active-slot').appendChild($('test-camera-box'));
+      cameraMessage('');
       state.submitting = false;
       const saved = loadProgress(test.test_id) || {};
       state.answers = saved.answers || {};
@@ -4282,8 +4392,14 @@ _MOCK_TEST_PAGE = r"""<!doctype html>
     async function submitTest(auto = false) {
       if (state.submitting || !state.test) return;
       const unanswered = state.test.questions.filter((question) => state.answers[question.id] === undefined || state.answers[question.id] === null).length;
-      if (!auto && unanswered && !window.confirm(`You have ${unanswered} unanswered question${unanswered === 1 ? '' : 's'}. Submit anyway?`)) return;
+      // In-page confirmation: a native confirm() would drop fullscreen and be
+      // reported as a violation.
+      if (!auto && unanswered && !(await proctored.confirm(`You have ${unanswered} unanswered question${unanswered === 1 ? '' : 's'}. Submit anyway?`, 'Submit anyway'))) return;
+      if (state.submitting || !state.test) return;
       state.submitting = true;
+      $('submit-error').classList.add('hidden');
+      // From here the answers are final: leaving fullscreen is not a violation.
+      proctored.suspend();
       recordTime();
       clearInterval(state.timerId);
       $('submit-button').disabled = true;
@@ -4293,14 +4409,16 @@ _MOCK_TEST_PAGE = r"""<!doctype html>
         clearProgress(state.test.test_id);
         proctored.stop();
         cameraReady = false;
-        $('test-camera-slot').appendChild($('test-camera'));
+        $('test-camera-slot').appendChild($('test-camera-box'));
         renderResult(result);
         loadHistory();
       } catch (error) {
         state.submitting = false;
         $('submit-button').disabled = false;
         $('submit-button').textContent = 'Submit Test';
-        window.alert(`Could not submit: ${error.message}. Your answers are saved; please try again.`);
+        proctored.resume();
+        $('submit-error').textContent = `Could not submit: ${error.message}. Your answers are saved; please try again.`;
+        $('submit-error').classList.remove('hidden');
         state.timerId = setInterval(tick, 1000);
       }
     }
@@ -4392,13 +4510,15 @@ _MOCK_TEST_PAGE = r"""<!doctype html>
     });
     $('test-camera-check').addEventListener('click', async () => {
       $('test-camera-check').disabled = true;
+      cameraMessage('Connecting to your camera and microphone…');
       try {
         await proctored.enable();
         cameraReady = true;
+        cameraMessage('');
         setError('');
       } catch (error) {
         cameraReady = false;
-        setError(error.message || 'Camera and microphone check failed.');
+        cameraMessage(error.message || 'Camera and microphone check failed. Adjust your setup and try again.', true);
       } finally { $('test-camera-check').disabled = false; }
     });
     $('prev-button').addEventListener('click', () => goTo(state.current - 1));
@@ -4500,6 +4620,14 @@ def _page(user_email: str, profile: dict) -> str:
             <input id="resume" name="resume" type="file" accept=".pdf,.docx,.txt,.md" aria-describedby="saved-resume">
           </label>
           <p class="muted" id="saved-resume">__RESUME_STATUS__</p>
+          <div class="fill-choice" id="fill-choice" hidden>
+            <p class="fill-choice-title">How do you want to fill in your details?</p>
+            <div class="fill-options" role="group" aria-label="How to fill in your details">
+              <button type="button" class="fill-option" id="fill-auto" aria-pressed="false"><strong>Fill from my resume</strong><span>We read your name, phone, email and skills from this file. You can edit them after.</span></button>
+              <button type="button" class="fill-option" id="fill-manual" aria-pressed="false"><strong>Enter details myself</strong><span>Type your name, phone, email and skills in the form below.</span></button>
+            </div>
+            <p class="fill-status" id="fill-status" role="status" aria-live="polite"></p>
+          </div>
         </fieldset>
         <fieldset>
           <legend>Candidate</legend>
@@ -4507,7 +4635,7 @@ def _page(user_email: str, profile: dict) -> str:
             <label class="field" for="name"><span class="field-label">Name <span class="req" aria-hidden="true">*</span></span><input id="name" name="name" autocomplete="name" required data-label="Name" value="__NAME__"></label>
             <label class="field" for="phone"><span class="field-label">Phone <span class="req" aria-hidden="true">*</span></span><input id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" required data-label="Phone" placeholder="+91 98765 43210" value="__PHONE__"></label>
           </div>
-          <label class="field" for="email"><span class="field-label">Email <span class="req" aria-hidden="true">*</span></span><input id="email" name="email" type="email" value="__PROFILE_EMAIL__" readonly></label>
+          <label class="field" for="email"><span class="field-label">Email <span class="req" aria-hidden="true">*</span></span> <span class="field-hint">Shown on your resume and recruiter emails</span><input id="email" name="email" type="email" autocomplete="email" maxlength="254" required data-label="Email" value="__PROFILE_EMAIL__"></label>
           <div class="grid-2">
             <label class="field" for="linkedin_profile_url">LinkedIn profile URL <span class="field-hint">Optional</span><input id="linkedin_profile_url" name="linkedin_profile_url" type="text" inputmode="url" autocomplete="url" placeholder="https://www.linkedin.com/in/your-name" value="__LINKEDIN_PROFILE_URL__"></label>
             <label class="field" for="naukri_profile_url">Naukri profile URL <span class="field-hint">Optional</span><input id="naukri_profile_url" name="naukri_profile_url" type="text" inputmode="url" autocomplete="url" placeholder="https://www.naukri.com/mnjuser/profile" value="__NAUKRI_PROFILE_URL__"></label>
@@ -4516,7 +4644,16 @@ def _page(user_email: str, profile: dict) -> str:
         </fieldset>
         <fieldset>
           <legend>Search</legend>
-          <label class="field" for="target_roles"><span class="field-label">Target roles <span class="req" aria-hidden="true">*</span></span> <span class="field-hint">Comma separated, for example Data Engineer, Analytics Engineer</span><textarea id="target_roles" name="target_roles" rows="2" required data-label="Target roles">__TARGET_ROLES__</textarea></label>
+          <div class="field role-field" id="role-field">
+            <label for="role-input"><span class="field-label">Target roles <span class="req" aria-hidden="true">*</span></span> <span class="field-hint">Choose from the list or type a role and press Enter</span></label>
+            <div class="role-picker" id="role-picker">
+              <ul class="role-chips" id="role-chips" aria-label="Selected target roles"></ul>
+              <input id="role-input" type="text" role="combobox" aria-expanded="false" aria-controls="role-list" aria-autocomplete="list" autocomplete="off" spellcheck="false" maxlength="80" placeholder="Search roles, for example Data Analyst">
+              <button type="button" class="role-toggle" id="role-toggle" aria-label="Show role suggestions" tabindex="-1"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+            </div>
+            <ul class="role-list" id="role-list" role="listbox" aria-label="Role suggestions" hidden></ul>
+            <textarea id="target_roles" name="target_roles" rows="2" required data-label="Target roles" hidden>__TARGET_ROLES__</textarea>
+          </div>
           <div class="grid-2">
             <label class="field" for="locations"><span class="field-label">Locations <span class="req" aria-hidden="true">*</span></span><textarea id="locations" name="locations" rows="2" required data-label="Locations">__LOCATIONS__</textarea></label>
             <label class="field" for="skills"><span class="field-label">Skills <span class="req" aria-hidden="true">*</span></span><textarea id="skills" name="skills" rows="2" required data-label="Skills">__SKILLS__</textarea></label>
@@ -4533,7 +4670,7 @@ def _page(user_email: str, profile: dict) -> str:
           <legend>Daily automation</legend>
           <div class="grid-2">
             <label class="field" for="daily_at"><span class="field-label">Daily time (IST) <span class="req" aria-hidden="true">*</span></span> <span class="field-hint">Needed for Schedule Daily Run</span><input id="daily_at" name="daily_at" type="time" data-label="Daily time" value="__DAILY_AT__"></label>
-            <p class="faint" style="align-self:end">Schedule Daily Run saves this resume and runs the agent every day at this time in India Standard Time (IST, Asia/Kolkata). Schedules survive server restarts.</p>
+            <p class="faint" style="align-self:end">Schedule Daily Run saves this resume and runs the agent every day at this time in India Standard Time (IST, Asia/Kolkata).</p>
           </div>
           <input id="daily_timezone" name="daily_timezone" type="hidden" value="Asia/Kolkata">
         </fieldset>
@@ -4631,6 +4768,6 @@ def _page(user_email: str, profile: dict) -> str:
         body = body.replace(token, value if token in {"__APPLICATION_OPTIONS__", "__CONSENT_CHECKED__"} else _escape_html(value))
     actions = '<a class="btn btn-sm btn-primary" href="#run">Run agent</a>'
     return app_shell(
-        "Overview", user_email, body, active="", scripts=("/static/ui/dashboard.js",),
+        "Overview", user_email, body, active="", scripts=("/static/ui/profile_form.js", "/static/ui/dashboard.js"),
         is_admin=user_email in ADMIN_EMAILS, actions=actions,
     )
