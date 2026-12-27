@@ -8,6 +8,8 @@ from typing import Any
 import requests
 from requests.adapters import HTTPAdapter
 
+from . import source_health
+
 
 _original_get = requests.get
 _original_head = requests.head
@@ -29,22 +31,33 @@ def session() -> requests.Session:
     return client
 
 
+def _observed(method, url: str, **kwargs):
+    """Send the request and note its outcome (status code or error type) for source health."""
+    try:
+        response = method(url, **kwargs)
+    except Exception as exc:
+        source_health.record(url, type(exc).__name__)
+        raise
+    source_health.record(url, int(getattr(response, "status_code", 0) or 0))
+    return response
+
+
 def get(url: str, **kwargs):
     if requests.get is not _original_get:
-        return requests.get(url, **kwargs)
-    return session().get(url, **kwargs)
+        return _observed(requests.get, url, **kwargs)
+    return _observed(session().get, url, **kwargs)
 
 
 def head(url: str, **kwargs):
     if requests.head is not _original_head:
-        return requests.head(url, **kwargs)
-    return session().head(url, **kwargs)
+        return _observed(requests.head, url, **kwargs)
+    return _observed(session().head, url, **kwargs)
 
 
 def post(url: str, **kwargs):
     if requests.post is not _original_post:
-        return requests.post(url, **kwargs)
-    return session().post(url, **kwargs)
+        return _observed(requests.post, url, **kwargs)
+    return _observed(session().post, url, **kwargs)
 
 
 def get_json(url: str, *, ttl_seconds: int = 300, **kwargs) -> Any:
@@ -52,6 +65,7 @@ def get_json(url: str, *, ttl_seconds: int = 300, **kwargs) -> Any:
     with _cache_lock:
         cached = _json_cache.get(url)
         if cached and cached[0] > now:
+            source_health.record(url, "cache")
             return copy.deepcopy(cached[1])
     response = get(url, **kwargs)
     response.raise_for_status()

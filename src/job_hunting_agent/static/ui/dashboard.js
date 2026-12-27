@@ -10,7 +10,7 @@
   const timezoneInput = $('daily_timezone');
   const SCHEDULE_TIMEZONE = 'Asia/Kolkata';
   const VIEWS = { overview: 'Overview', run: 'Run & profile', jobs: 'Job leads', resume: 'Resume & ATS', approvals: 'Approvals' };
-  const PORTAL_LABELS = { linkedin: 'LinkedIn', naukri: 'Naukri', himalayas: 'Himalayas', remotive: 'Remotive', arbeitnow: 'Arbeitnow', jobicy: 'Jobicy', remoteok: 'Remote OK', adzuna: 'Adzuna', careerjet: 'Careerjet', jooble: 'Jooble', jsearch: 'Google for Jobs', indeed: 'Indeed', foundit: 'Foundit', workindia: 'WorkIndia', shine: 'Shine', glassdoor: 'Glassdoor', timesjobs: 'TimesJobs', apna: 'apna', instahyre: 'Instahyre', cutshort: 'Cutshort', wellfound: 'Wellfound', internshala: 'Internshala', freshersworld: 'Freshersworld', hirist: 'Hirist', iimjobs: 'iimjobs', ziprecruiter: 'ZipRecruiter' };
+  const PORTAL_LABELS = { careers: 'Company career pages', linkedin: 'LinkedIn', naukri: 'Naukri', himalayas: 'Himalayas', remotive: 'Remotive', arbeitnow: 'Arbeitnow', jobicy: 'Jobicy', remoteok: 'Remote OK', adzuna: 'Adzuna', careerjet: 'Careerjet', jooble: 'Jooble', jsearch: 'Google for Jobs', indeed: 'Indeed', foundit: 'Foundit', workindia: 'WorkIndia', shine: 'Shine', glassdoor: 'Glassdoor', timesjobs: 'TimesJobs', apna: 'apna', instahyre: 'Instahyre', cutshort: 'Cutshort', wellfound: 'Wellfound', internshala: 'Internshala', freshersworld: 'Freshersworld', hirist: 'Hirist', iimjobs: 'iimjobs', ziprecruiter: 'ZipRecruiter' };
   const FEEDBACK_REASONS = [['role', 'Wrong role'], ['location', 'Wrong location'], ['seniority', 'Wrong seniority'], ['skills', 'Skills do not match'], ['salary', 'Salary'], ['company', 'Company'], ['duplicate', 'Duplicate'], ['expired', 'Expired / closed'], ['other', 'Other']];
   const ADDITIONS_LABELS = {
     already_listed: 'All supported job skills are already listed',
@@ -21,6 +21,8 @@
 
   let activeResult = { key: '', generatedAt: '', source: '' };
   let activePayload = null;
+  let viewingPrevious = null; // an earlier run shown because the latest one found no leads
+  let accountName = null; // loaded from /api/dashboard
   let activeFeedback = {};
   let activeFeedbackRun = null;
   let portalLinks = [];
@@ -131,6 +133,9 @@
   // ------------------------------------------------------ required fields
   // Every field marked * must be filled before a run or a schedule. LinkedIn,
   // Naukri and the job description are optional. The server checks the same.
+  // Hidden fields filled by a chip picker; errors show under the picker.
+  const PICKERS = { target_roles: 'role-picker', locations: 'location-picker' };
+  const PICKER_INPUTS = { target_roles: 'role-input', locations: 'location-input' };
   function clearFieldError(el) {
     el.removeAttribute('aria-invalid');
     const note = document.getElementById(`err-${el.id}`);
@@ -144,13 +149,13 @@
       note = document.createElement('span');
       note.className = 'field-error';
       note.id = `err-${el.id}`;
-      const anchor = el.id === 'resume' ? el.closest('.dropzone') : el.id === 'consent' ? el.closest('.check') : el.id === 'target_roles' ? $('role-picker') : el;
+      const anchor = el.id === 'resume' ? el.closest('.dropzone') : el.id === 'consent' ? el.closest('.check') : PICKERS[el.id] ? $(PICKERS[el.id]) : el;
       anchor.insertAdjacentElement('afterend', note);
       el.setAttribute('aria-describedby', note.id);
     }
     note.textContent = message;
     if (el.id === 'resume') el.closest('.dropzone').classList.add('invalid');
-    if (el.id === 'target_roles') $('role-picker').classList.add('invalid');
+    if (PICKERS[el.id]) $(PICKERS[el.id]).classList.add('invalid');
   }
   function validateForm(forSchedule) {
     const problems = [];
@@ -172,7 +177,7 @@
     const years = $('experience_years');
     if (years.value.trim() && !(Number(years.value) >= 0 && Number(years.value) <= 50)) add(years, 'Experience (years)', 'Experience (years) must be a number from 0 to 50');
     const maxJobs = $('max_jobs_per_portal');
-    if (maxJobs.value.trim() && !(Number(maxJobs.value) >= 1 && Number(maxJobs.value) <= 50)) add(maxJobs, 'Max jobs per source', 'Max jobs per source must be from 1 to 50');
+    if (maxJobs.value.trim() && !(Number(maxJobs.value) >= 1 && Number(maxJobs.value) <= 50)) add(maxJobs, 'Jobs per source', 'Jobs per source must be from 1 to 50');
     if (forSchedule && !$('daily_at').value) add($('daily_at'), 'Daily time', 'Daily time is required to schedule a daily run');
     if (!$('consent').checked) add($('consent'), 'Privacy notice consent', 'Accept the privacy notice to continue');
     problems.forEach((item) => showFieldError(item.el, item.message));
@@ -186,7 +191,7 @@
   $('missing-ok').addEventListener('click', () => $('missing-dialog').close());
   $('missing-dialog').addEventListener('close', () => {
     const firstId = $('missing-dialog').dataset.first || '';
-    const first = firstId === 'target_roles' ? $('role-input') : $(firstId);
+    const first = PICKER_INPUTS[firstId] ? $(PICKER_INPUTS[firstId]) : $(firstId);
     if (!first) return;
     first.scrollIntoView({ block: 'center' });
     first.focus({ preventScroll: true });
@@ -277,6 +282,9 @@
       if (response.ok) {
         const payload = await response.json();
         portalLinks = payload.portal_search_links || [];
+        const firstLoad = accountName === null;
+        accountName = payload.account_name || '';
+        if (firstLoad && !accountName) askForName();
         hasConsent = payload.has_consent !== false;
         renderScheduler(payload.scheduler);
         latestResult = newerResult(latestResult, payload.scheduler?.last_result);
@@ -289,6 +297,38 @@
     } else if (!activePayload) {
       renderOverview(null);
     }
+  }
+  function askForName() {
+    let dismissed = false;
+    try { dismissed = sessionStorage.getItem('jha-name-later') === '1'; } catch (_) { /* storage blocked */ }
+    const dialog = $('name-dialog');
+    if (dismissed || !dialog || dialog.open) return;
+    dialog.showModal();
+    $('account-name').focus();
+  }
+  if ($('name-dialog')) {
+    $('name-later').addEventListener('click', () => {
+      try { sessionStorage.setItem('jha-name-later', '1'); } catch (_) { /* storage blocked */ }
+      $('name-dialog').close();
+    });
+    $('name-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const value = $('account-name').value.trim();
+      if (!value) { $('name-error').textContent = 'Enter your name.'; return; }
+      $('name-save').disabled = true;
+      try {
+        const response = await fetch('/api/account/name', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: value }) });
+        const payload = await responsePayload(response);
+        if (!response.ok) throw new Error(payload.detail || 'Could not save your name.');
+        accountName = payload.account_name || value;
+        $('name-dialog').close();
+        renderOverview(activePayload);
+      } catch (error) {
+        $('name-error').textContent = error.message;
+      } finally {
+        $('name-save').disabled = false;
+      }
+    });
   }
   function newerResult(current, candidate) {
     if (!candidate?.generated_at) return current;
@@ -331,6 +371,7 @@
   }
 
   function render(payload, source = 'manual') {
+    if (viewingPrevious && payload.generated_at !== viewingPrevious.generatedAt) viewingPrevious = null;
     const key = resultKey(payload);
     activeResult = { key, generatedAt: payload.generated_at || activeResult.generatedAt, source };
     activePayload = payload;
@@ -368,7 +409,8 @@
     const total = payload ? (payload.job_count ?? payload.job_page?.total ?? jobs.length) : 0;
     const strong = jobs.filter((job) => (job.match_score || 0) >= 70).length;
     const pending = (approvals.items || []).filter((item) => item.status === 'pending_approval').length;
-    const first = ($('name').value || '').trim().split(/\s+/)[0];
+    // The account holder's name, never the name on an uploaded resume.
+    const first = (accountName || '').trim().split(/\s+/)[0];
     const hour = new Date().getHours();
     const greeting = `${hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'}${first ? `, ${first}` : ''}`;
     const ring = $('overview-ring');
@@ -389,8 +431,8 @@
     // Separate sentences, so each one can be translated whole.
     $('overview-lede').innerHTML = payload
       ? `<span>${escapeHtml(ago(payload.generated_at) ? `Your last run ${ago(payload.generated_at)} found ${total} job leads, ${strong} of them strong matches.` : `Your last run found ${total} job leads, ${strong} of them strong matches.`)}</span>${scheduledLabel ? ` <span>${escapeHtml(scheduledLabel.trim())}</span>` : ''}`
-      : '<span>Upload your resume to get an ATS score, matched job leads, a tailored resume for every lead and recruiter-ready drafts.</span>';
-    $('overview-primary').textContent = payload ? 'Run again' : 'Upload resume and run';
+      : '<span>Upload your resume to see your ATS score and matched jobs.</span>';
+    $('overview-primary').textContent = payload ? 'Run again' : 'Upload resume';
     $('overview-secondary').classList.toggle('hidden', !payload);
 
     const appSummary = payload?.application_summary || {};
@@ -406,7 +448,8 @@
     const top = [...jobs].sort((a, b) => (b.match_score || 0) - (a.match_score || 0)).slice(0, 4);
     $('top-matches').innerHTML = top.length
       ? top.map((job) => `<div class="mini-lead"><span class="mini-score">${escapeHtml(job.match_score || 0)}</span><div style="min-width:0"><strong title="${escapeHtml(job.title)}">${escapeHtml(job.title)}</strong><span>${escapeHtml(job.company || '')}${job.location ? `, ${escapeHtml(job.location)}` : ''}</span></div><a class="btn btn-sm btn-quiet open-job" data-job="${escapeHtml(jobKey(job))}" data-portal="${escapeHtml(job.portal || '')}" data-rank="${jobs.indexOf(job) + 1}" href="${escapeHtml(job.url)}" target="_blank" rel="noreferrer">Open<span class="sr-only"> ${escapeHtml(job.title)} (opens in a new tab)</span></a></div>`).join('')
-      : `<div class="empty"><strong>No leads yet</strong><p class="muted">Run the agent to see your best matches here.</p><a class="btn btn-primary btn-sm" href="#run">Start a run</a></div>`;
+      : (searchHealthNotice(payload)
+        || `<div class="empty"><strong>No leads yet</strong><p class="muted">Run the agent to see your best matches here.</p><a class="btn btn-primary btn-sm" href="#run">Start a run</a></div>`);
 
     $('overview-schedule').innerHTML = scheduler?.running
       ? `<p><span class="badge good">Scheduled</span></p><p style="margin-top:10px">${escapeHtml(`Runs daily at ${scheduler.daily_at} (${scheduleZoneLabel(scheduler.timezone || SCHEDULE_TIMEZONE)}).`)}</p><p class="faint" style="margin-top:4px">Next run ${escapeHtml(scheduleTime(scheduler.next_run_at, scheduler.timezone || SCHEDULE_TIMEZONE) || 'soon')}</p>`
@@ -545,13 +588,14 @@
     portalSelect.value = portals.includes(selected) ? selected : '';
     filters.portal = portalSelect.value;
 
-    $('source-mix').innerHTML = sourceMixHtml(payload);
+    $('source-mix').innerHTML = previousRunBanner() + sourceMixHtml(payload);
     const jobPage = payload.job_page || { total: payload.jobs.length, has_more: false, next_cursor: '' };
     const totalJobs = payload.job_count ?? jobPage.total ?? payload.jobs.length;
     const list = filteredJobs();
     $('jobs-count').textContent = `Showing ${list.length} of ${payload.jobs.length} loaded leads (${totalJobs} found in this run).`;
     if (!payload.jobs.length) {
-      host.innerHTML = `<div class="empty"><strong>No matching postings in this run</strong><p class="muted">Try a broader role or location, or search the portals below.</p><a class="btn" href="#run">Edit search</a></div>`;
+      host.innerHTML = searchHealthNotice(payload)
+        || `<div class="empty"><strong>No matching postings in this run</strong><p class="muted">Try a broader role or location, or search the portals below.</p><a class="btn" href="#run">Edit search</a></div>`;
     } else if (!list.length) {
       host.innerHTML = `<div class="empty"><strong>No leads match these filters</strong><p class="muted">Lower the minimum match or clear the search.</p><button class="btn" type="button" id="clear-filters">Clear filters</button></div>`;
     } else if (filters.layout === 'table') {
@@ -567,28 +611,113 @@
     document.querySelectorAll('#layout-toggle button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.layout === filters.layout)));
   }
 
-  const SOURCE_STATUS = { empty: 'No postings for your roles', failed: 'Did not answer this time', timeout: 'Too slow; skipped this run' };
+  // What each source status means; anything unknown is reported as not answering, never as "no postings".
+  const SOURCE_STATUS = {
+    empty: 'Answered, but no postings matched your roles',
+    rate_limited: 'Limiting requests from your network for now',
+    blocked: 'Blocked automated search this time',
+    auth: 'API key not accepted; check the key and your plan',
+    unreachable: 'Could not connect; check your internet, VPN or firewall',
+    timeout: 'Too slow; skipped this run',
+    error: 'Failed with an error on our side',
+    skipped: 'Not searched in this run',
+    not_applicable: 'Not used for these locations',
+    failed: 'Did not answer this time',
+  };
+  const ANSWERED = ['ok', 'empty'];
+  // Why leads were not shown, in the order the agent checks them.
+  const NOT_SHOWN = [
+    ['location', 'outside your locations'], ['experience', 'need more experience than you have'],
+    ['experience_unstated', 'do not state the experience needed'], ['role', 'a different role'],
+    ['skills', 'skills do not match'], ['remote', 'remote (you turned remote off)'], ['detail_blocked', 'job details hidden by the site'],
+    ['company', 'no company named'], ['search_page', 'search pages instead of postings'],
+  ];
+  // Why a run has no leads when the job sites themselves did not answer.
+  function searchHealthNotice(payload) {
+    if (!payload || (payload.jobs || []).length) return '';
+    const health = payload.timings?.search_health;
+    if (health !== 'unreachable' && health !== 'degraded') return '';
+    const title = health === 'unreachable'
+      ? 'The job sites could not be reached in this run'
+      : 'Some job sites did not answer in this run';
+    const text = health === 'unreachable'
+      ? 'None of the job sources answered, so this is not about your profile or resume. Check your internet connection, VPN or firewall, then run again.'
+      : 'The sources that answered had no postings at your level for these roles and locations, and the others did not answer. See Where these leads came from, then run again in a few minutes.';
+    const previous = payload.previous_leads;
+    const button = previous?.run_id
+      ? `<button class="btn btn-sm" type="button" data-previous-run="${escapeHtml(previous.run_id)}">${escapeHtml(`Show your ${previous.count} leads from ${when(previous.generated_at) || 'your last run'}`)}</button>`
+      : '';
+    return `<div class="notice warn health-notice" role="status"><div><strong>${escapeHtml(title)}</strong><p class="muted" style="margin:4px 0 0">${escapeHtml(text)}</p>${button ? `<div class="btn-row" style="margin-top:10px">${button}</div>` : ''}</div></div>`;
+  }
+
+  async function showPreviousRun(runId) {
+    try {
+      const response = await fetch(`/api/runs/${encodeURIComponent(runId)}`);
+      const body = await responsePayload(response);
+      if (!response.ok || !body.run?.payload) throw new Error(body.detail || 'Could not load that run.');
+      viewingPrevious = { generatedAt: body.run.payload.generated_at };
+      render(body.run.payload, body.run.payload.trigger || 'manual');
+      location.hash = '#jobs';
+    } catch (error) {
+      UI.toast(error.message || 'Could not load that run.', 'bad');
+    }
+  }
+  function previousRunBanner() {
+    if (!viewingPrevious) return '';
+    return `<div class="notice health-notice" role="status"><div class="grow"><strong>${escapeHtml(`Showing leads from your run on ${when(viewingPrevious.generatedAt) || 'an earlier date'}`)}</strong><p class="muted" style="margin:4px 0 0">Your latest run found no leads because the job sites did not answer.</p></div><button class="btn btn-sm" type="button" data-latest-run>Back to latest run</button></div>`;
+  }
+  document.addEventListener('click', (event) => {
+    const previous = event.target.closest('[data-previous-run]');
+    if (previous) { event.preventDefault(); showPreviousRun(previous.dataset.previousRun); return; }
+    if (event.target.closest('[data-latest-run]')) {
+      event.preventDefault();
+      viewingPrevious = null;
+      activeResult = { key: '', generatedAt: '', source: 'manual' };
+      refreshDashboard();
+    }
+  });
+
   function sourceMixHtml(payload) {
     const sources = payload?.timings?.sources;
     if (!sources || typeof sources !== 'object') return '';
     const active = Object.entries(sources).filter(([, info]) => info && info.status !== 'disabled');
     if (!active.length) return '';
-    active.sort((a, b) => (b[1].shown || 0) - (a[1].shown || 0) || (b[1].leads || 0) - (a[1].leads || 0));
+    const rank = (info) => (info.status === 'ok' ? 0 : info.status === 'empty' ? 1 : 2);
+    active.sort((a, b) => rank(a[1]) - rank(b[1]) || (b[1].shown || 0) - (a[1].shown || 0) || (b[1].leads || 0) - (a[1].leads || 0));
+    let unstated = false;
     const rows = active.map(([name, info]) => {
       const found = Number(info.leads) || 0;
       const shown = Number(info.shown) || 0;
-      const detail = info.status === 'ok'
-        ? (shown ? `${shown} shown of ${found} found` : `${found} found, none fit your experience, role or location`)
-        : (SOURCE_STATUS[info.status] || 'No postings for your roles');
-      return `<li><strong>${escapeHtml(portalName(name))}</strong><span class="muted">${escapeHtml(detail)}</span></li>`;
+      let detail;
+      const reasons = [];
+      if (info.status === 'ok') {
+        detail = `${shown} shown of ${found} found`;
+        const notShown = info.not_shown || {};
+        NOT_SHOWN.forEach(([key, label]) => { if (notShown[key]) reasons.push(`${notShown[key]} ${label}`); });
+        const limited = Math.max(0, (Number(info.matched) || 0) - shown);
+        if (limited) reasons.push(`${limited} more matched (per-source limit reached)`);
+        const removed = info.valid == null ? 0 : Math.max(0, found - Number(info.valid));
+        if (removed) reasons.push(`${removed} expired or duplicates`);
+        if (notShown.experience_unstated) unstated = true;
+      } else {
+        detail = SOURCE_STATUS[info.status] || SOURCE_STATUS.failed;
+      }
+      const evidence = info.detail && !ANSWERED.includes(info.status) ? `<span class="faint source-why">${escapeHtml(info.detail)}</span>` : '';
+      const why = reasons.length ? `<span class="faint source-why">Not shown: ${escapeHtml(reasons.join(', '))}</span>` : '';
+      // A source that does not cover the chosen places is not a failure.
+      const state = ANSWERED.includes(info.status) || info.status === 'not_applicable' ? '' : ' class="source-down"';
+      return `<li${state}><strong>${escapeHtml(portalName(name))}</strong><span class="muted">${escapeHtml(detail)}</span>${evidence}${why}</li>`;
     }).join('');
-    return `<details class="panel source-mix"><summary>Where these leads came from</summary><ul class="source-list">${rows}</ul></details>`;
+    const rule = unstated
+      ? '<p class="muted source-note">With up to 2 years of experience, a posting that does not state the experience it needs is shown only when it is clearly entry-level, so you only see jobs at your level.</p>'
+      : '';
+    return `<details class="panel source-mix"><summary>Where these leads came from</summary><ul class="source-list">${rows}</ul>${rule}</details>`;
   }
 
   function portalLinksHtml() {
     if (!portalLinks.length) return '';
     const names = { indeed: 'Indeed', foundit: 'Foundit', workindia: 'WorkIndia' };
-    return `<section class="panel"><h3>Search more portals directly</h3><p class="muted" style="margin:6px 0 12px;max-width:72ch">Open the same search on Indeed, Foundit and WorkIndia.</p><div class="btn-row">${portalLinks.map((link) => `<a class="btn btn-sm" href="${escapeHtml(link.url)}" target="_blank" rel="noreferrer">${escapeHtml(names[link.portal] || link.portal)}: ${escapeHtml(link.label)}</a>`).join('')}</div></section>`;
+    return `<section class="panel"><h3>Search more portals directly</h3><p class="muted" style="margin:6px 0 12px;max-width:72ch">Open the same search on Naukri, Indeed, Foundit and WorkIndia.</p><div class="btn-row">${portalLinks.map((link) => `<a class="btn btn-sm" href="${escapeHtml(link.url)}" target="_blank" rel="noreferrer">${escapeHtml(names[link.portal] || link.portal)}: ${escapeHtml(link.label)}</a>`).join('')}</div></section>`;
   }
 
   $('filter-text').addEventListener('input', (event) => { filters.text = event.target.value; renderJobs(); });

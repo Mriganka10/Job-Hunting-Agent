@@ -774,7 +774,121 @@ window.JHA_I18N = {
   "two portfolio case studies that show the brief, your process and the outcome": "دراستا حالة في ملف الأعمال تعرضان المطلوب وطريقة عملك والنتيجة",
   "a worked month-end close or reconciliation example you can walk an interviewer through": "مثال عملي لإقفال نهاية الشهر أو تسوية حسابات يمكنك شرحه للمقابِل",
   "a short summary of the volume you handled and the CSAT or resolution-time results you achieved": "ملخص قصير لحجم العمل الذي تعاملت معه ونتائج رضا العملاء أو وقت الحل التي حققتها",
-  "a design or process-improvement project with drawings and measured results": "مشروع تصميم أو تحسين عملية مع رسومات ونتائج مقاسة"
+  "a design or process-improvement project with drawings and measured results": "مشروع تصميم أو تحسين عملية مع رسومات ونتائج مقاسة",
+  "by Kairoz Corporation": "من Kairoz Corporation",
+  "Job Hunting Agent home": "الصفحة الرئيسية لوكيل البحث عن عمل",
+  "your details": "بياناتك",
+  "Your details": "بياناتك",
+  "Full name": "الاسم الكامل",
+  "Your name": "اسمك",
+  "Save": "حفظ",
+  "Not now": "ليس الآن",
+  "Shown on your dashboard. It stays the same whichever resume you upload.": "يظهر في لوحة التحكم، ويبقى كما هو أيًّا كانت السيرة الذاتية التي ترفعها.",
+  "Enter your name.": "أدخل اسمك.",
+  "Enter your full name.": "أدخل اسمك الكامل.",
+  "Could not save your name.": "تعذّر حفظ اسمك.",
+  "Name saved.": "تم حفظ الاسم.",
+  "Job search": "البحث عن وظيفة",
+  "Selected target roles": "الأدوار المستهدفة المختارة",
+  "Search roles, for example Data Analyst": "ابحث عن دور، مثل Data Analyst",
+  "Show role suggestions": "عرض اقتراحات الأدوار",
+  "Role suggestions": "اقتراحات الأدوار",
+  "Selected locations": "المواقع المختارة",
+  "Search a city, state or country": "ابحث عن مدينة أو ولاية أو دولة",
+  "Show location suggestions": "عرض اقتراحات المواقع",
+  "Location suggestions": "اقتراحات المواقع",
+  "Popular roles": "أدوار شائعة",
+  "Popular locations": "مواقع شائعة",
+  "From your resume": "من سيرتك الذاتية",
+  "Add another role": "أضف دورًا آخر",
+  "Add another location": "أضف موقعًا آخر",
+  "Role limit reached": "تم بلوغ الحد الأقصى للأدوار",
+  "Location limit reached": "تم بلوغ الحد الأقصى للمواقع",
+  "Choose your job locations.": "اختر مواقع العمل.",
+  "Up to 8": "حتى 8",
+  "Cities, states, Anywhere in India, Remote or abroad": "مدن أو ولايات أو أي مكان في الهند أو عن بُعد أو خارج الهند",
+  "Anywhere in India": "أي مكان في الهند",
+  "Remote": "عن بُعد",
+  "Comma separated": "افصل بينها بفواصل",
+  "0 for freshers": "0 للخريجين الجدد",
+  "Jobs per source": "الوظائف لكل مصدر",
+  "Jobs per source must be from 1 to 50": "يجب أن يكون عدد الوظائف لكل مصدر من 1 إلى 50",
+  "Paste a job description": "الصق وصف الوظيفة",
+  "Optional. Paste a posting to check your resume against it.": "اختياري. الصق إعلان وظيفة لمقارنة سيرتك الذاتية به.",
+  "Daily run": "التشغيل اليومي",
+  "Time (IST)": "الوقت (IST)",
+  "Needed only to schedule": "مطلوب للجدولة فقط",
+  "Schedule daily run": "جدولة التشغيل اليومي",
+  "Stop daily run": "إيقاف التشغيل اليومي",
+  "IST (Asia/Kolkata)": "IST (آسيا/كولكاتا)",
+  "In Email mode, each recruiter email waits in Approvals until you approve it.": "في وضع البريد الإلكتروني، تنتظر كل رسالة لمسؤول التوظيف في الموافقات حتى توافق عليها.",
+  "Run once now, or schedule a daily run.": "شغّل مرة الآن، أو جدول تشغيلًا يوميًا.",
+  "PDF, DOCX or TXT, up to 10 MB": "PDF أو DOCX أو TXT، حتى 10 ميغابايت",
+  "No resume saved yet.": "لا توجد سيرة ذاتية محفوظة بعد.",
+  "Upload resume": "ارفع السيرة الذاتية",
+  "Fill from resume": "املأ من السيرة الذاتية",
+  "I'll type them": "سأكتبها بنفسي",
+  "Reading your resume…": "جارٍ قراءة سيرتك الذاتية…",
+  "Filled from your resume. Check the details before you run.": "تم الملء من سيرتك الذاتية. راجع البيانات قبل التشغيل.",
+  "Filled from your resume. Your resume does not show:": "تم الملء من سيرتك الذاتية. لا تتضمن سيرتك الذاتية:",
+  ". Please add it below.": ". يُرجى إضافته أدناه.",
+  ". Please add them below.": ". يُرجى إضافتها أدناه.",
+  "Enter your details in the form below.": "أدخل بياناتك في النموذج أدناه.",
+  "Upload your resume to see your ATS score and matched jobs.": "ارفع سيرتك الذاتية لترى درجة ATS والوظائف المطابقة.",
+  "Matched by role, skills, location and experience.": "مطابقة حسب الدور والمهارات والموقع والخبرة.",
+  "Your ATS score, what to fix first, and an ATS-ready resume to download.": "درجة ATS، وما يجب إصلاحه أولًا، وسيرة ذاتية جاهزة لـ ATS للتنزيل.",
+  "Reusable draft message": "رسالة مسودة قابلة لإعادة الاستخدام",
+  "active": "نشطة",
+  "Mock test": "اختبار تجريبي",
+  "Mock interview": "مقابلة تجريبية",
+  "Create your account": "أنشئ حسابك",
+  "Create account": "إنشاء حساب",
+  "Send verification link": "إرسال رابط التحقق",
+  "Back to sign in": "العودة إلى تسجيل الدخول",
+  "Sending verification link…": "جارٍ إرسال رابط التحقق…",
+  "Find jobs that fit your resume.": "ابحث عن وظائف تناسب سيرتك الذاتية.",
+  "Score your resume, see matched openings and practise for the interview.": "قيّم سيرتك الذاتية، واطّلع على الوظائف المطابقة، وتدرّب على المقابلة.",
+  "Confirm your email once. After that, you sign in with a code.": "أكّد بريدك الإلكتروني مرة واحدة، وبعدها تسجّل الدخول برمز.",
+  "We'll email you a 6-digit code.": "سنرسل إليك رمزًا من 6 أرقام بالبريد الإلكتروني.",
+  "Send code": "إرسال الرمز",
+  "New here? Create an account": "جديد هنا؟ أنشئ حسابًا",
+  "Resume score": "درجة السيرة الذاتية",
+  "The ATS score, and the fixes that raise it.": "درجة ATS، والتعديلات التي ترفعها.",
+  "Matched jobs": "وظائف مطابقة",
+  "Openings from LinkedIn, Naukri and other boards that fit your skills and experience.": "وظائف من LinkedIn وNaukri ومواقع أخرى تناسب مهاراتك وخبرتك.",
+  "Interview practice": "التدرّب على المقابلات",
+  "Mock tests and interviews for the roles you apply to.": "اختبارات ومقابلات تجريبية للأدوار التي تتقدم إليها.",
+  "Create an account first, open the link in the verification email, then request your sign-in code here.": "أنشئ حسابًا أولًا، وافتح الرابط في رسالة التحقق، ثم اطلب رمز تسجيل الدخول هنا.",
+  "Public listing": "إعلان عام",
+  "Verified listing": "إعلان موثّق",
+  "We use your resume and profile only to score ATS readiness, find matching jobs, prepare tailored resumes and application drafts, and run practice tests and interviews for you. Recruiter emails are sent only after you approve each one. Proctored practice uses your camera and microphone locally and stores monitoring events and warnings, not video or audio. You can download or delete your data at any time.": "نستخدم سيرتك الذاتية وملفك فقط لتقييم جاهزيتك لـ ATS، والعثور على الوظائف المطابقة، وإعداد سير ذاتية مخصصة ومسودات طلبات، وإجراء اختبارات ومقابلات تدريبية لك. لا تُرسل رسائل مسؤولي التوظيف إلا بعد موافقتك على كل واحدة. يستخدم التدريب المراقَب الكاميرا والميكروفون محليًا ويحفظ أحداث المراقبة والتحذيرات، لا الفيديو أو الصوت. يمكنك تنزيل بياناتك أو حذفها في أي وقت.",
+  "Check Camera & Microphone": "تحقق من الكاميرا والميكروفون",
+  "Check your camera and microphone before starting.": "تحقق من الكاميرا والميكروفون قبل البدء.",
+  "Camera and microphone checks are required before starting.": "يجب التحقق من الكاميرا والميكروفون قبل البدء.",
+  "The test submits automatically when time is up.": "يُرسَل الاختبار تلقائيًا عند انتهاء الوقت.",
+  "No completed interviews yet.": "لا توجد مقابلات مكتملة بعد.",
+  "Schedule Daily Run saves this resume and runs the agent every day at this time in your browser's timezone. Schedules survive server restarts.": "تحفظ جدولة التشغيل اليومي هذه السيرة الذاتية وتشغّل الوكيل كل يوم في هذا الوقت حسب المنطقة الزمنية لمتصفحك. وتبقى الجداول بعد إعادة تشغيل الخادم.",
+  "With under 2 years of experience, postings that do not state the experience they need are hidden unless the job board itself filtered by experience, so you only see jobs at your level.": "مع خبرة أقل من سنتين، تُخفى الإعلانات التي لا تذكر الخبرة المطلوبة ما لم يكن موقع الوظائف نفسه قد صفّاها حسب الخبرة، لترى الوظائف المناسبة لمستواك فقط.",
+  "Answered, but no postings matched your roles": "استجاب، لكن لا توجد إعلانات تطابق أدوارك",
+  "Limiting requests from your network for now": "يحدّ من الطلبات القادمة من شبكتك حاليًا",
+  "Blocked automated search this time": "حظر البحث الآلي هذه المرة",
+  "API key not accepted; check the key and your plan": "لم يُقبل مفتاح API؛ تحقق من المفتاح وخطتك",
+  "Could not connect; check your internet, VPN or firewall": "تعذّر الاتصال؛ تحقق من الإنترنت أو VPN أو جدار الحماية",
+  "Failed with an error on our side": "فشل بسبب خطأ من جهتنا",
+  "Not searched in this run": "لم يُبحث فيه في هذا التشغيل",
+  "The job sites could not be reached in this run": "تعذّر الوصول إلى مواقع الوظائف في هذا التشغيل",
+  "Some job sites did not answer in this run": "لم تستجب بعض مواقع الوظائف في هذا التشغيل",
+  "None of the job sources answered, so this is not about your profile or resume. Check your internet connection, VPN or firewall, then run again.": "لم يستجب أي مصدر للوظائف، لذا فالأمر لا يتعلق بملفك أو سيرتك. تحقق من اتصال الإنترنت أو VPN أو جدار الحماية، ثم شغّل مجددًا.",
+  "The sources that answered had no postings at your level for these roles and locations, and the others did not answer. See Where these leads came from, then run again in a few minutes.": "المصادر التي استجابت لم تكن لديها إعلانات بمستواك لهذه الأدوار والمواقع، ولم تستجب المصادر الأخرى. راجع مصادر هذه الفرص، ثم شغّل مجددًا بعد بضع دقائق.",
+  "Your latest run found no leads because the job sites did not answer.": "لم يجد آخر تشغيل أي فرص لأن مواقع الوظائف لم تستجب.",
+  "Back to latest run": "العودة إلى آخر تشغيل",
+  "Could not load that run.": "تعذّر تحميل ذلك التشغيل.",
+  "Company career pages": "صفحات الوظائف لدى الشركات",
+  "Not used for these locations": "لا يُستخدم لهذه المواقع",
+  "Open the same search on Naukri, Indeed, Foundit and WorkIndia.": "افتح البحث نفسه على Naukri وIndeed وFoundit وWorkIndia.",
+  "listings load only in a browser": "لا تظهر الإعلانات إلا في المتصفح",
+  "lists jobs in Europe": "يعرض وظائف في أوروبا",
+  "With up to 2 years of experience, a posting that does not state the experience it needs is shown only when it is clearly entry-level, so you only see jobs at your level.": "مع خبرة حتى سنتين، لا يظهر الإعلان الذي لا يذكر الخبرة المطلوبة إلا إذا كان واضحًا أنه لمستوى المبتدئين، لترى الوظائف المناسبة لمستواك فقط."
  },
  "patterns": [
   [
@@ -1402,12 +1516,76 @@ window.JHA_I18N = {
    "غير متصلة: $1. تبحث هذه في مواقع وظائف هندية إلى جانب LinkedIn وNaukri؛ ويتطلب ربطها مفتاح API من كل مزوّد."
   ],
   [
+   "Not shown: (.+)",
+   "لم تُعرض: $L1"
+  ],
+  [
+   "(\\d+) outside your locations",
+   "$1 خارج مواقعك"
+  ],
+  [
+   "(\\d+) need more experience than you have",
+   "$1 تتطلب خبرة أكثر مما لديك"
+  ],
+  [
+   "(\\d+) do not state the experience needed",
+   "$1 لا تذكر الخبرة المطلوبة"
+  ],
+  [
+   "(\\d+) a different role",
+   "$1 لدور مختلف"
+  ],
+  [
+   "(\\d+) skills do not match",
+   "$1 لا تطابق مهاراتها"
+  ],
+  [
+   "(\\d+) remote \\(you turned remote off\\)",
+   "$1 عن بُعد (أوقفت خيار العمل عن بُعد)"
+  ],
+  [
+   "(\\d+) job details hidden by the site",
+   "$1 أخفى الموقع تفاصيلها"
+  ],
+  [
+   "(\\d+) no company named",
+   "$1 بلا اسم شركة"
+  ],
+  [
+   "(\\d+) search pages instead of postings",
+   "$1 صفحات بحث وليست إعلانات"
+  ],
+  [
+   "(\\d+) more matched \\(per-source limit reached\\)",
+   "$1 أخرى مطابقة (بلغ حد كل مصدر)"
+  ],
+  [
+   "(\\d+) expired or duplicates",
+   "$1 منتهية أو مكررة"
+  ],
+  [
+   "Show your (\\d+) leads from (.+)",
+   "اعرض فرصك الـ$1 من $2"
+  ],
+  [
+   "Showing leads from your run on (.+)",
+   "تُعرض فرص تشغيلك في $1"
+  ],
+  [
+   "(.+) You can enter your details yourself\\.",
+   "$1 يمكنك إدخال بياناتك بنفسك."
+  ],
+  [
+   "Saved resume: (.+)\\. Upload a file only to replace it\\.",
+   "السيرة الذاتية المحفوظة: $1. ارفع ملفًا فقط لاستبدالها."
+  ],
+  [
    "(.+) \\(opens in a new tab\\)",
    "$1 (يفتح في علامة تبويب جديدة)"
   ]
  ],
  "html": {
-  "consent": "أوافق على <a href=\"/privacy\">إشعار الخصوصية</a>. تُستخدم سيرتي الذاتية فقط لتقييمها والعثور على الوظائف وتخصيص السير وإعداد المسودات. ولا تُرسل رسائل مسؤولي التوظيف إلا بعد موافقتي على كل واحدة.",
-  "required-note": "الحقول المعلَّمة بـ <span class=\"req\">*</span> مطلوبة."
+  "consent": "أوافق على <a href=\"/privacy\">إشعار الخصوصية</a>. لا تُرسل رسائل مسؤولي التوظيف إلا بعد موافقتي على كل واحدة.",
+  "required-note": "<span class=\"req\">*</span> مطلوب"
  }
 };

@@ -157,7 +157,15 @@ class NaukriAdapter(PortalAdapter):
         self, intent: SearchIntent, config: SearchConfig, profile: CandidateProfile
     ) -> list[JobLead]:
         self._reset_run_state()
-        return _search_public_portal(self, intent, config, "India")
+        from dataclasses import replace as _replace
+
+        from .locations import resolve
+
+        # Naukri lists jobs in India only; places abroad are searched elsewhere.
+        indian = tuple(item for item in intent.locations if resolve(item).kind == "remote" or resolve(item).in_india)
+        if intent.locations and not indian:
+            return []
+        return _search_public_portal(self, _replace(intent, locations=indian), config, "India")
 
     def _fetch_public_jobs(
         self, query: str, location: str, config: SearchConfig, experience_years: float = 0.0, role: str = ""
@@ -176,6 +184,11 @@ class NaukriAdapter(PortalAdapter):
             return []
 
         leads: list[JobLead] = []
+        if '"jdURL"' not in response.text:
+            # Naukri now renders results in the browser; the page it serves to a
+            # program carries no listings. Say so instead of "no postings".
+            self.last_error = "blocked:listings load only in a browser"
+            return []
         for match in re.finditer(r'"title":"(?P<title>.*?)".{0,600}?"jdURL":"(?P<url>.*?)"', response.text):
             fragment = match.group(0)
             title = _clean_json_text(match.group("title"))
@@ -221,7 +234,7 @@ class NaukriAdapter(PortalAdapter):
         if remote:
             params["wfhType"] = 2
         else:
-            params["location"] = location
+            params["location"] = _naukri_place(location)
         url = "https://www.naukri.com/jobapi/v3/search?" + "&".join(f"{key}={quote_plus(str(value))}" for key, value in params.items())
         headers = {**HEADERS, "Accept": "application/json", "appid": "109", "systemid": "Naukri"}
         try:
@@ -357,7 +370,8 @@ def build_search_intent(resume: Resume, profile: CandidateProfile) -> SearchInte
 
 
 def rank_job_leads(
-    jobs: list[JobLead], intent: SearchIntent, resume: Resume, config: SearchConfig | None = None
+    jobs: list[JobLead], intent: SearchIntent, resume: Resume, config: SearchConfig | None = None,
+    rejections: dict[str, dict[str, int]] | None = None,
 ) -> list[JobLead]:
     """Score and rank leads using every configured candidate signal."""
     summary = intent.profile_summary or (resume.sections.get("summary", "") if resume.sections else "")
@@ -384,8 +398,12 @@ def rank_job_leads(
             "experience_evidence": evidence,
             "experience_max_years": upper,
         })
-        if _is_eligible(prepared, intent, config):
+        reason = ineligible_reason(prepared, intent, config)
+        if reason is None:
             candidates.append((prepared, role_fit, skill_fit, location_fit, experience_fit, required, seniority_fit))
+        elif rejections is not None:
+            source = rejections.setdefault(str(job.source_metadata.get("found_by") or job.portal), {})
+            source[reason] = source.get(reason, 0) + 1
 
     relevances = semantic_similarities(candidate_text, [f"{job.title} {job.description}" for job, *_ in candidates])
     scored: list[JobLead] = []
@@ -395,7 +413,7 @@ def rank_job_leads(
         score = round(100 * (0.30 * role_fit + 0.30 * skill_fit + 0.18 * experience_fit + 0.12 * location_fit + 0.10 * relevance) * seniority_fit)
         if required is None:
             score = min(score, 75)
-            if intent.experience_years < 2 and not job.source_metadata.get("experience_filtered"):
+            if intent.experience_years <= EARLY_CAREER_YEARS and not job.source_metadata.get("experience_filtered"):
                 score = min(score, UNVERIFIED_EARLY_CAREER_CAP)
         if job.source_metadata.get("detail_unavailable"):
             score = min(score, 60)
@@ -432,7 +450,7 @@ _ROLE_FAMILIES: tuple[tuple[re.Pattern[str], tuple[str, ...], tuple[str, ...]], 
     (re.compile(r"data engineer|etl developer|big data", re.I),
      ("big data", "etl", "data platform", "data pipeline", "analytics engineer"), ("spark", "hadoop", "kafka", "databricks", "snowflake", "airflow")),
 )
-_ROLE_NOUNS = re.compile(r"\b(?:developer|engineer|analyst|scientist|programmer|specialist|consultant|architect|sre)\b", re.I)
+_ROLE_NOUNS = re.compile(r"\b(?:developer|engineer|analyst|scientist|programmer|specialist|consultant|architect|sre|intern|trainee|apprentice)\b", re.I)
 ROLE_FAMILY_FIT = 0.62
 
 
@@ -645,34 +663,32 @@ def _location_fit(locations: tuple[str, ...], job_location: str, workplace_mode:
     """Score how well a posting's location satisfies the candidate's preferences.
 
     A different city is not a match just because both are in India: a Kolkata
-    candidate should not be shown onsite roles in Chennai. Remote postings
-    count only when they are not restricted to another country.
+    candidate should not be shown onsite roles in Chennai. Localities count as
+    their city (Salt Lake City is Kolkata, Gurugram is Delhi NCR). "Anywhere in
+    India", a state or a country covers every city in it. Remote postings count
+    only when they are open to the countries the user chose (India by default).
     """
     if not locations:
         return 0.5
-    normalized_job = re.sub(r"\s+", " ", job_location.casefold()).strip()
-    job_remote = workplace_mode == "remote" or bool(_REMOTE_RE.search(normalized_job))
-    india_ok = bool(re.search(r"\bindia\b", normalized_job)) or not _FOREIGN_REGIONS.search(normalized_job)
-    explicit_remote = any("remote" in location.casefold() for location in locations)
-    job_cities = _job_cities(job_location)
+    from .locations import is_foreign_only, place_fit, resolve
+
+    places = [resolve(location) for location in locations]
+    job_remote = workplace_mode == "remote" or bool(_REMOTE_RE.search(job_location or ""))
+    countries = {place.country for place in places if place.country} or {"IN"}
+    explicit_remote = any(place.kind == "remote" for place in places)
     best = 0.0
-    for location in locations:
-        normalized_location = re.sub(r"\s+", " ", location.casefold()).strip()
-        if not normalized_location or "remote" in normalized_location:
+    for place in places:
+        if place.kind == "remote":
             continue
-        wanted = _canonical_city(normalized_location)
-        if wanted in job_cities or re.search(rf"(?<!\w){re.escape(normalized_location)}(?!\w)", normalized_job):
+        best = max(best, place_fit(place, job_location, job_remote))
+        if best >= 1.0:
             return 1.0
-        if wanted in NCR_CITIES and job_cities & NCR_CITIES:
-            best = max(best, 0.85)
-        elif normalized_location in {"india", "pan india", "anywhere in india"} and (
-            job_cities or re.search(r"\bindia\b", normalized_job)
-        ):
-            best = max(best, 0.9)
-        elif not job_cities and re.search(r"^(?:pan )?india$|multiple locations|^various", normalized_job):
-            # A country-wide posting with no city named.
-            best = max(best, 0.75)
-    if job_remote and india_ok:
+    if not best and not job_remote:
+        # A country-wide posting with no city named ("India", "Pan India").
+        normalized_job = re.sub(r"\s+", " ", (job_location or "").casefold()).strip()
+        if "IN" in countries and re.search(r"^(?:pan )?india$|multiple locations|^various", normalized_job):
+            best = 0.75
+    if job_remote and not is_foreign_only(job_location or "", countries):
         best = max(best, 1.0 if explicit_remote else 0.85)
     return best
 
@@ -761,16 +777,26 @@ def _match_reasons(
     return tuple(reasons[:6]) or ("General profile relevance",)
 
 
+# Why a lead was not shown; counted per source for the "Where these leads came from" panel.
+INELIGIBLE_REASONS = ("search_page", "detail_blocked", "role", "skills", "experience", "experience_unstated",
+                      "location", "remote", "company")
+
+
 def _is_eligible(job: JobLead, intent: SearchIntent, config: SearchConfig | None) -> bool:
+    return ineligible_reason(job, intent, config) is None
+
+
+def ineligible_reason(job: JobLead, intent: SearchIntent, config: SearchConfig | None) -> str | None:
+    """None when the lead may be shown, otherwise the first rule it fails."""
     if job.link_status == "search_results" or job.source_metadata.get("source_type") == "search_fallback":
-        return False
+        return "search_page"
     if re.search(r"\bsearch results for\b", job.description, flags=re.I):
-        return False
+        return "search_page"
     if _is_placeholder_description(job.description):
         # The portal blocked the detail page. Keep only a strong title, location
         # and seniority match; the score is capped and the lead is labelled so
         # the user knows to confirm skills on the posting itself.
-        return bool(
+        eligible = bool(
             job.source_metadata.get("detail_unavailable")
             and intent_role_fit(intent, job.title, "") >= 0.6
             and _location_fit(intent.locations, job.location, job.workplace_mode) >= 0.7
@@ -781,42 +807,73 @@ def _is_eligible(job: JobLead, intent: SearchIntent, config: SearchConfig | None
             and job.company.strip()
             and job.company.casefold() not in {"linkedin", "naukri", "naukri employer", "naukri search results", "linkedin search results"}
         )
+        return None if eligible else "detail_blocked"
     if intent_role_fit(intent, job.title, job.description) < 0.38:
-        return False
+        return "role"
     if intent.skills and _skill_fit(intent.skills, job.description) <= 0:
-        return False
+        return "skills"
     coverage, _ = _requirement_coverage(intent.skills, job.description)
     if coverage is not None and len(job_requirement_skills(job.description)) >= 4 and coverage < 0.4:
-        return False
-    if intent.experience_years < 2 and _advanced_expertise_required(job.description):
-        return False
-    if intent.experience_years < 2 and re.search(r"\b(?:mid[ -]senior level|seniority level\s+(?:senior|director|executive))\b", job.description, re.I):
-        return False
+        return "skills"
+    early = intent.experience_years <= EARLY_CAREER_YEARS
+    if early and _advanced_expertise_required(job.description):
+        return "experience"
+    if early and re.search(r"\b(?:mid[ -]senior level|seniority level\s+(?:senior|director|executive))\b", job.description, re.I):
+        return "experience"
     if _location_fit(intent.locations, job.location, job.workplace_mode) < 0.7:
-        return False
+        return "location"
     if not job.company.strip() or job.company.casefold() in {"linkedin", "naukri", "naukri employer", "naukri search results", "linkedin search results"}:
-        return False
+        return "company"
     explicit_remote = any("remote" in location.casefold() for location in intent.locations)
     if config is not None and not config.include_remote and not explicit_remote and (job.workplace_mode == "remote" or re.search(r"\b(?:remote|worldwide|anywhere)\b", job.location, flags=re.I)):
-        return False
+        return "remote"
     if _seniority_alignment(job.title, intent.experience_years) < 0.8:
-        return False
+        return "experience"
+    # The level came from the title or entry-level wording, not from stated years:
+    # any "N+ years" in the text (even "preferred") outranks it.
+    inferred = job.required_experience is None or job.source_metadata.get("experience_evidence") in {"title", "entry-level wording"}
+    if early and inferred and _mentions_more_years(job.description, intent.experience_years):
+        return "experience"
     if job.required_experience is None:
-        if intent.experience_years >= 2 or job.source_metadata.get("experience_filtered"):
-            return True
-        # Early careers: many postings never state a level. Keep one when its
-        # title is junior, or when it names at least two of the candidate's
-        # skills. Senior titles and "expert"/"mid-senior" postings were already
-        # removed above; the lead is labelled "Experience requirement
-        # unverified" and scored below verified matches.
-        return bool(_JUNIOR_TITLE.search(job.title)) or len(matched_candidate_skills(intent.skills, job.description)) >= UNVERIFIED_MIN_SKILLS
-    return job.required_experience <= intent.experience_years + _experience_tolerance(intent.experience_years)
+        if not early or job.source_metadata.get("experience_filtered"):
+            return None
+        # Freshers and up to 2 years: a posting that does not state the level it
+        # needs is shown only when it is clearly entry-level, by its title
+        # ("Junior", "Trainee", "Graduate") or its text ("freshers", "entry
+        # level", "new grads"). Any "N+ years" above the candidate, even under
+        # "preferred", means it is not an entry-level job.
+        if _JUNIOR_TITLE.search(job.title) or _JUNIOR_SIGNAL.search(job.description):
+            return None
+        return "experience_unstated"
+    if job.required_experience <= intent.experience_years + _experience_tolerance(intent.experience_years):
+        return None
+    return "experience"
 
 
-# An early-career lead whose level is not stated needs this many of the
-# candidate's skills in the posting, and its score stays below verified leads.
+# Up to this many years counts as early career: leads must show they are entry-level.
+EARLY_CAREER_YEARS = 2.0
+# Kept for callers that import it; early-career leads no longer pass on skills alone.
 UNVERIFIED_MIN_SKILLS = 2
+# An entry-level lead whose years are not stated scores below verified leads.
 UNVERIFIED_EARLY_CAREER_CAP = 65
+
+
+def _mentions_more_years(description: str, candidate_years: float) -> bool:
+    """True when the posting asks for years of experience above the candidate's, anywhere."""
+    limit = candidate_years + _experience_tolerance(candidate_years)
+    for match in _EXPERIENCE_AMOUNT.finditer(description or ""):
+        around = description[max(0, match.start() - 60):match.end() + 60]
+        if not _EXPERIENCE_WORD.search(around) or _NOT_REQUIREMENT.search(around):
+            continue
+        low = match.group("low").casefold()
+        years = float(_NUMBER_WORDS.get(low, low)) if low in _NUMBER_WORDS or re.fullmatch(r"\d+(?:\.\d+)?", low) else None
+        if years is None:
+            continue
+        if match.group("unit").casefold().startswith(("m",)):
+            years /= 12
+        if years > limit:
+            return True
+    return False
 
 
 RELATED_ROLE_WEIGHT = 0.85
@@ -1141,6 +1198,7 @@ _ROLE_PHRASES = (
     (r"\bfull[\s-]?stack\b", "fullstack"), (r"\bdev[\s-]?ops\b", "devops"),
     (r"\bml[\s-]?ops\b", "mlops"), (r"\bgen[\s-]?ai\b", "genai"),
     (r"\bsde\b", "software engineer"), (r"\bswe\b", "software engineer"),
+    (r"\bartificial[\s-]+intelligence\b", "ai"), (r"\bnatural language processing\b", "nlp"),
 )
 # Seniority words decide eligibility separately; they must not stop
 # "Senior Data Analyst" from matching "Data Analyst II".
@@ -1171,10 +1229,12 @@ def _role_tokens(value: str) -> set[str]:
 
 
 def get_adapters(names: tuple[str, ...]) -> list[PortalAdapter]:
+    from .employer_boards import EmployerBoardsAdapter
     from .job_sources import ArbeitnowAdapter, HimalayasAdapter, RemotiveAdapter
     from .partner_sources import PARTNER_ADAPTERS
 
     registry: dict[str, object] = {
+        "careers": EmployerBoardsAdapter,
         "remotive": RemotiveAdapter,
         "arbeitnow": ArbeitnowAdapter,
         "himalayas": HimalayasAdapter,
@@ -1235,6 +1295,14 @@ def portal_search_links(
             city_slug = {"bangalore": "bengaluru", "bombay": "mumbai", "calcutta": "kolkata", "madras": "chennai"}.get(city_slug, city_slug)
             query = f"{role} remote" if remote else role
             label = f"{role} · {'Remote' if remote else city}"
+            from .locations import resolve
+
+            place = resolve(location)
+            if remote or place.in_india:
+                # Naukri shows its results only in a browser, so it is offered here too.
+                naukri_place = "India" if remote else location
+                links.append({"portal": "naukri", "label": label,
+                              "url": _naukri_search_url(role, naukri_place, SearchConfig(freshness_days=max(1, min(freshness_days, 30))), experience_years)})
             links.extend((
                 {"portal": "indeed", "label": label, "url": f"https://in.indeed.com/jobs?q={quote_plus(query)}&l={quote_plus(city)}&fromage={max(1, min(freshness_days, 14))}{indeed_level}"},
                 {"portal": "foundit", "label": label, "url": f"https://www.foundit.in/srp/results?query={quote_plus(query)}&locations={quote_plus(city)}&experienceRanges={years}~{years}"},
@@ -1243,14 +1311,21 @@ def portal_search_links(
     unique: dict[str, dict[str, str]] = {}
     for link in links:
         unique.setdefault(link["url"], link)
-    return list(unique.values())[:12]
+    return list(unique.values())[:16]
 
 
 def _linkedin_location(location: str) -> tuple[str, str]:
-    """LinkedIn has no place called "Remote"; search India with the remote filter."""
-    if location.strip().casefold() in {"remote", "work from home", "wfh", "anywhere"}:
+    """LinkedIn has no place called "Remote"; search India with the remote filter.
+
+    Other places are sent in full ("Kolkata, West Bengal, India",
+    "London, United Kingdom") so LinkedIn finds the right city.
+    """
+    from .locations import resolve
+
+    place = resolve(location)
+    if place.kind == "remote":
         return "India", "&f_WT=2"
-    return location, ""
+    return place.search_text, ""
 
 
 def _linkedin_search_url(role: str, location: str, config: SearchConfig, experience_years: float = 0.0) -> str:
@@ -1262,9 +1337,17 @@ def _linkedin_search_url(role: str, location: str, config: SearchConfig, experie
     )
 
 
+def _naukri_place(location: str) -> str:
+    """Naukri takes one city, state or "india"."""
+    from .locations import resolve
+
+    place = resolve(location)
+    return "india" if place.kind == "country" else place.short
+
+
 def _naukri_search_url(role: str, location: str, config: SearchConfig, experience_years: float = 0.0) -> str:
     slug = quote_plus(role).replace("+", "-").lower()
-    loc = quote_plus(location).replace("+", "-").lower()
+    loc = quote_plus(_naukri_place(location)).replace("+", "-").lower()
     return f"https://www.naukri.com/{slug}-jobs-in-{loc}?jobAge={config.freshness_days}&experience={_whole_years(experience_years)}"
 
 

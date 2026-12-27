@@ -795,6 +795,120 @@ two portfolio case studies that show the brief, your process and the outcome	द
 a worked month-end close or reconciliation example you can walk an interviewer through	महीने के अंत की क्लोज़िंग या रिकंसिलिएशन का एक उदाहरण जिसे आप इंटरव्यू में समझा सकें	مثال عملي لإقفال نهاية الشهر أو تسوية حسابات يمكنك شرحه للمقابِل
 a short summary of the volume you handled and the CSAT or resolution-time results you achieved	आपके संभाले गए वॉल्यूम और हासिल किए गए CSAT या समाधान-समय परिणामों का छोटा सारांश	ملخص قصير لحجم العمل الذي تعاملت معه ونتائج رضا العملاء أو وقت الحل التي حققتها
 a design or process-improvement project with drawings and measured results	ड्रॉइंग और मापे गए परिणामों वाला एक डिज़ाइन या प्रक्रिया-सुधार प्रोजेक्ट	مشروع تصميم أو تحسين عملية مع رسومات ونتائج مقاسة
+by Kairoz Corporation	Kairoz Corporation द्वारा	من Kairoz Corporation
+Job Hunting Agent home	जॉब हंटिंग एजेंट होम	الصفحة الرئيسية لوكيل البحث عن عمل
+your details	अपना विवरण	بياناتك
+Your details	आपका विवरण	بياناتك
+Full name	पूरा नाम	الاسم الكامل
+Your name	आपका नाम	اسمك
+Save	सहेजें	حفظ
+Not now	अभी नहीं	ليس الآن
+Shown on your dashboard. It stays the same whichever resume you upload.	आपके डैशबोर्ड पर दिखता है। आप कोई भी रिज़्यूमे अपलोड करें, यह वही रहता है।	يظهر في لوحة التحكم، ويبقى كما هو أيًّا كانت السيرة الذاتية التي ترفعها.
+Enter your name.	अपना नाम दर्ज करें।	أدخل اسمك.
+Enter your full name.	अपना पूरा नाम दर्ज करें।	أدخل اسمك الكامل.
+Could not save your name.	आपका नाम सहेजा नहीं जा सका।	تعذّر حفظ اسمك.
+Name saved.	नाम सहेजा गया।	تم حفظ الاسم.
+Job search	नौकरी खोज	البحث عن وظيفة
+Selected target roles	चुनी गई लक्षित भूमिकाएँ	الأدوار المستهدفة المختارة
+Search roles, for example Data Analyst	भूमिकाएँ खोजें, जैसे Data Analyst	ابحث عن دور، مثل Data Analyst
+Show role suggestions	भूमिका सुझाव दिखाएँ	عرض اقتراحات الأدوار
+Role suggestions	भूमिका सुझाव	اقتراحات الأدوار
+Selected locations	चुने गए स्थान	المواقع المختارة
+Search a city, state or country	शहर, राज्य या देश खोजें	ابحث عن مدينة أو ولاية أو دولة
+Show location suggestions	स्थान सुझाव दिखाएँ	عرض اقتراحات المواقع
+Location suggestions	स्थान सुझाव	اقتراحات المواقع
+Popular roles	लोकप्रिय भूमिकाएँ	أدوار شائعة
+Popular locations	लोकप्रिय स्थान	مواقع شائعة
+From your resume	आपके रिज़्यूमे से	من سيرتك الذاتية
+Add another role	एक और भूमिका जोड़ें	أضف دورًا آخر
+Add another location	एक और स्थान जोड़ें	أضف موقعًا آخر
+Role limit reached	भूमिका सीमा पूरी हुई	تم بلوغ الحد الأقصى للأدوار
+Location limit reached	स्थान सीमा पूरी हुई	تم بلوغ الحد الأقصى للمواقع
+Choose your job locations.	अपनी नौकरी के स्थान चुनें।	اختر مواقع العمل.
+Up to 8	अधिकतम 8	حتى 8
+Cities, states, Anywhere in India, Remote or abroad	शहर, राज्य, भारत में कहीं भी, रिमोट या विदेश	مدن أو ولايات أو أي مكان في الهند أو عن بُعد أو خارج الهند
+Anywhere in India	भारत में कहीं भी	أي مكان في الهند
+Remote	रिमोट	عن بُعد
+Comma separated	कॉमा से अलग करें	افصل بينها بفواصل
+0 for freshers	फ्रेशर्स के लिए 0	0 للخريجين الجدد
+Jobs per source	प्रति स्रोत नौकरियाँ	الوظائف لكل مصدر
+Jobs per source must be from 1 to 50	प्रति स्रोत नौकरियाँ 1 से 50 के बीच होनी चाहिए	يجب أن يكون عدد الوظائف لكل مصدر من 1 إلى 50
+Paste a job description	नौकरी का विवरण चिपकाएँ	الصق وصف الوظيفة
+Optional. Paste a posting to check your resume against it.	वैकल्पिक। अपने रिज़्यूमे को जाँचने के लिए कोई पोस्टिंग चिपकाएँ।	اختياري. الصق إعلان وظيفة لمقارنة سيرتك الذاتية به.
+Daily run	दैनिक रन	التشغيل اليومي
+Time (IST)	समय (IST)	الوقت (IST)
+Needed only to schedule	केवल शेड्यूल करने के लिए ज़रूरी	مطلوب للجدولة فقط
+Schedule daily run	दैनिक रन शेड्यूल करें	جدولة التشغيل اليومي
+Stop daily run	दैनिक रन रोकें	إيقاف التشغيل اليومي
+IST (Asia/Kolkata)	IST (एशिया/कोलकाता)	IST (آسيا/كولكاتا)
+In Email mode, each recruiter email waits in Approvals until you approve it.	ईमेल मोड में हर रिक्रूटर ईमेल आपकी स्वीकृति तक स्वीकृतियों में रुकता है।	في وضع البريد الإلكتروني، تنتظر كل رسالة لمسؤول التوظيف في الموافقات حتى توافق عليها.
+Run once now, or schedule a daily run.	अभी एक बार चलाएँ, या दैनिक रन शेड्यूल करें।	شغّل مرة الآن، أو جدول تشغيلًا يوميًا.
+PDF, DOCX or TXT, up to 10 MB	PDF, DOCX या TXT, 10 MB तक	PDF أو DOCX أو TXT، حتى 10 ميغابايت
+No resume saved yet.	अभी कोई रिज़्यूमे सहेजा नहीं गया।	لا توجد سيرة ذاتية محفوظة بعد.
+Upload resume	रिज़्यूमे अपलोड करें	ارفع السيرة الذاتية
+Fill from resume	रिज़्यूमे से भरें	املأ من السيرة الذاتية
+I'll type them	मैं खुद लिखूँगा	سأكتبها بنفسي
+Reading your resume…	आपका रिज़्यूमे पढ़ा जा रहा है…	جارٍ قراءة سيرتك الذاتية…
+Filled from your resume. Check the details before you run.	आपके रिज़्यूमे से भरा गया। रन से पहले विवरण जाँच लें।	تم الملء من سيرتك الذاتية. راجع البيانات قبل التشغيل.
+Filled from your resume. Your resume does not show:	आपके रिज़्यूमे से भरा गया। आपके रिज़्यूमे में यह नहीं है:	تم الملء من سيرتك الذاتية. لا تتضمن سيرتك الذاتية:
+. Please add it below.	. कृपया इसे नीचे जोड़ें।	. يُرجى إضافته أدناه.
+. Please add them below.	. कृपया इन्हें नीचे जोड़ें।	. يُرجى إضافتها أدناه.
+Enter your details in the form below.	नीचे दिए फ़ॉर्म में अपना विवरण भरें।	أدخل بياناتك في النموذج أدناه.
+Upload your resume to see your ATS score and matched jobs.	अपना ATS स्कोर और मेल खाती नौकरियाँ देखने के लिए रिज़्यूमे अपलोड करें।	ارفع سيرتك الذاتية لترى درجة ATS والوظائف المطابقة.
+Matched by role, skills, location and experience.	भूमिका, कौशल, स्थान और अनुभव से मिलान।	مطابقة حسب الدور والمهارات والموقع والخبرة.
+Your ATS score, what to fix first, and an ATS-ready resume to download.	आपका ATS स्कोर, पहले क्या सुधारें, और डाउनलोड के लिए ATS-तैयार रिज़्यूमे।	درجة ATS، وما يجب إصلاحه أولًا، وسيرة ذاتية جاهزة لـ ATS للتنزيل.
+Reusable draft message	दोबारा उपयोग योग्य ड्राफ़्ट संदेश	رسالة مسودة قابلة لإعادة الاستخدام
+active	सक्रिय	نشطة
+Mock test	मॉक टेस्ट	اختبار تجريبي
+Mock interview	मॉक इंटरव्यू	مقابلة تجريبية
+Create your account	अपना खाता बनाएँ	أنشئ حسابك
+Create account	खाता बनाएँ	إنشاء حساب
+Send verification link	सत्यापन लिंक भेजें	إرسال رابط التحقق
+Back to sign in	साइन इन पर वापस जाएँ	العودة إلى تسجيل الدخول
+Sending verification link…	सत्यापन लिंक भेजा जा रहा है…	جارٍ إرسال رابط التحقق…
+Find jobs that fit your resume.	अपने रिज़्यूमे के अनुरूप नौकरियाँ खोजें।	ابحث عن وظائف تناسب سيرتك الذاتية.
+Score your resume, see matched openings and practise for the interview.	अपने रिज़्यूमे का स्कोर देखें, मेल खाती नौकरियाँ देखें और इंटरव्यू का अभ्यास करें।	قيّم سيرتك الذاتية، واطّلع على الوظائف المطابقة، وتدرّب على المقابلة.
+Confirm your email once. After that, you sign in with a code.	एक बार अपना ईमेल पुष्टि करें। उसके बाद आप कोड से साइन इन करेंगे।	أكّد بريدك الإلكتروني مرة واحدة، وبعدها تسجّل الدخول برمز.
+We'll email you a 6-digit code.	हम आपको 6 अंकों का कोड ईमेल करेंगे।	سنرسل إليك رمزًا من 6 أرقام بالبريد الإلكتروني.
+Send code	कोड भेजें	إرسال الرمز
+New here? Create an account	नए हैं? खाता बनाएँ	جديد هنا؟ أنشئ حسابًا
+Resume score	रिज़्यूमे स्कोर	درجة السيرة الذاتية
+The ATS score, and the fixes that raise it.	ATS स्कोर, और उसे बढ़ाने वाले सुधार।	درجة ATS، والتعديلات التي ترفعها.
+Matched jobs	मेल खाती नौकरियाँ	وظائف مطابقة
+Openings from LinkedIn, Naukri and other boards that fit your skills and experience.	LinkedIn, Naukri और अन्य बोर्ड की नौकरियाँ जो आपके कौशल और अनुभव से मेल खाती हैं।	وظائف من LinkedIn وNaukri ومواقع أخرى تناسب مهاراتك وخبرتك.
+Interview practice	इंटरव्यू अभ्यास	التدرّب على المقابلات
+Mock tests and interviews for the roles you apply to.	जिन भूमिकाओं के लिए आप आवेदन करते हैं, उनके मॉक टेस्ट और इंटरव्यू।	اختبارات ومقابلات تجريبية للأدوار التي تتقدم إليها.
+Create an account first, open the link in the verification email, then request your sign-in code here.	पहले खाता बनाएँ, सत्यापन ईमेल का लिंक खोलें, फिर यहाँ साइन-इन कोड माँगें।	أنشئ حسابًا أولًا، وافتح الرابط في رسالة التحقق، ثم اطلب رمز تسجيل الدخول هنا.
+Public listing	सार्वजनिक लिस्टिंग	إعلان عام
+Verified listing	सत्यापित लिस्टिंग	إعلان موثّق
+We use your resume and profile only to score ATS readiness, find matching jobs, prepare tailored resumes and application drafts, and run practice tests and interviews for you. Recruiter emails are sent only after you approve each one. Proctored practice uses your camera and microphone locally and stores monitoring events and warnings, not video or audio. You can download or delete your data at any time.	हम आपके रिज़्यूमे और प्रोफ़ाइल का उपयोग केवल ATS तैयारी का स्कोर देने, मेल खाती नौकरियाँ खोजने, अनुकूलित रिज़्यूमे और आवेदन ड्राफ़्ट बनाने, और आपके लिए अभ्यास टेस्ट और इंटरव्यू चलाने के लिए करते हैं। रिक्रूटर ईमेल हर एक की आपकी स्वीकृति के बाद ही भेजे जाते हैं। निगरानी वाला अभ्यास कैमरा और माइक्रोफ़ोन का स्थानीय उपयोग करता है और निगरानी घटनाएँ और चेतावनियाँ सहेजता है, वीडियो या ऑडियो नहीं। आप कभी भी अपना डेटा डाउनलोड या हटा सकते हैं।	نستخدم سيرتك الذاتية وملفك فقط لتقييم جاهزيتك لـ ATS، والعثور على الوظائف المطابقة، وإعداد سير ذاتية مخصصة ومسودات طلبات، وإجراء اختبارات ومقابلات تدريبية لك. لا تُرسل رسائل مسؤولي التوظيف إلا بعد موافقتك على كل واحدة. يستخدم التدريب المراقَب الكاميرا والميكروفون محليًا ويحفظ أحداث المراقبة والتحذيرات، لا الفيديو أو الصوت. يمكنك تنزيل بياناتك أو حذفها في أي وقت.
+Check Camera & Microphone	कैमरा और माइक्रोफ़ोन जाँचें	تحقق من الكاميرا والميكروفون
+Check your camera and microphone before starting.	शुरू करने से पहले अपना कैमरा और माइक्रोफ़ोन जाँचें।	تحقق من الكاميرا والميكروفون قبل البدء.
+Camera and microphone checks are required before starting.	शुरू करने से पहले कैमरा और माइक्रोफ़ोन की जाँच ज़रूरी है।	يجب التحقق من الكاميرا والميكروفون قبل البدء.
+The test submits automatically when time is up.	समय पूरा होने पर टेस्ट अपने-आप जमा हो जाता है।	يُرسَل الاختبار تلقائيًا عند انتهاء الوقت.
+No completed interviews yet.	अभी कोई पूरा इंटरव्यू नहीं।	لا توجد مقابلات مكتملة بعد.
+Schedule Daily Run saves this resume and runs the agent every day at this time in your browser's timezone. Schedules survive server restarts.	दैनिक रन शेड्यूल करने पर यह रिज़्यूमे सेव होता है और एजेंट हर दिन इस समय आपके ब्राउज़र के टाइमज़ोन में चलता है। सर्वर रीस्टार्ट होने पर भी शेड्यूल बना रहता है।	تحفظ جدولة التشغيل اليومي هذه السيرة الذاتية وتشغّل الوكيل كل يوم في هذا الوقت حسب المنطقة الزمنية لمتصفحك. وتبقى الجداول بعد إعادة تشغيل الخادم.
+With under 2 years of experience, postings that do not state the experience they need are hidden unless the job board itself filtered by experience, so you only see jobs at your level.	2 साल से कम अनुभव पर, जो पोस्टिंग ज़रूरी अनुभव नहीं बतातीं वे छिपी रहती हैं, जब तक जॉब बोर्ड ने खुद अनुभव से फ़िल्टर न किया हो, ताकि आपको सिर्फ़ आपके स्तर की जॉब दिखें।	مع خبرة أقل من سنتين، تُخفى الإعلانات التي لا تذكر الخبرة المطلوبة ما لم يكن موقع الوظائف نفسه قد صفّاها حسب الخبرة، لترى الوظائف المناسبة لمستواك فقط.
+Answered, but no postings matched your roles	जवाब मिला, पर कोई पोस्टिंग आपकी भूमिकाओं से मेल नहीं खाई	استجاب، لكن لا توجد إعلانات تطابق أدوارك
+Limiting requests from your network for now	फ़िलहाल आपके नेटवर्क से अनुरोध सीमित कर रहा है	يحدّ من الطلبات القادمة من شبكتك حاليًا
+Blocked automated search this time	इस बार स्वचालित खोज रोक दी गई	حظر البحث الآلي هذه المرة
+API key not accepted; check the key and your plan	API की स्वीकार नहीं हुई; की और अपना प्लान जाँचें	لم يُقبل مفتاح API؛ تحقق من المفتاح وخطتك
+Could not connect; check your internet, VPN or firewall	कनेक्ट नहीं हो सका; अपना इंटरनेट, VPN या फ़ायरवॉल जाँचें	تعذّر الاتصال؛ تحقق من الإنترنت أو VPN أو جدار الحماية
+Failed with an error on our side	हमारी तरफ़ की त्रुटि से विफल	فشل بسبب خطأ من جهتنا
+Not searched in this run	इस रन में खोजा नहीं गया	لم يُبحث فيه في هذا التشغيل
+The job sites could not be reached in this run	इस रन में जॉब साइटों तक पहुँच नहीं हो सकी	تعذّر الوصول إلى مواقع الوظائف في هذا التشغيل
+Some job sites did not answer in this run	इस रन में कुछ जॉब साइटों ने जवाब नहीं दिया	لم تستجب بعض مواقع الوظائف في هذا التشغيل
+None of the job sources answered, so this is not about your profile or resume. Check your internet connection, VPN or firewall, then run again.	किसी भी जॉब स्रोत ने जवाब नहीं दिया, इसलिए यह आपकी प्रोफ़ाइल या रिज़्यूमे की वजह से नहीं है। अपना इंटरनेट कनेक्शन, VPN या फ़ायरवॉल जाँचें, फिर दोबारा चलाएँ।	لم يستجب أي مصدر للوظائف، لذا فالأمر لا يتعلق بملفك أو سيرتك. تحقق من اتصال الإنترنت أو VPN أو جدار الحماية، ثم شغّل مجددًا.
+The sources that answered had no postings at your level for these roles and locations, and the others did not answer. See Where these leads came from, then run again in a few minutes.	जिन स्रोतों ने जवाब दिया उनमें इन भूमिकाओं और स्थानों के लिए आपके स्तर की कोई पोस्टिंग नहीं थी, और बाकी ने जवाब नहीं दिया। ये लीड्स कहाँ से आईं देखें, फिर कुछ मिनट बाद दोबारा चलाएँ।	المصادر التي استجابت لم تكن لديها إعلانات بمستواك لهذه الأدوار والمواقع، ولم تستجب المصادر الأخرى. راجع مصادر هذه الفرص، ثم شغّل مجددًا بعد بضع دقائق.
+Your latest run found no leads because the job sites did not answer.	आपके पिछले रन में कोई लीड नहीं मिली क्योंकि जॉब साइटों ने जवाब नहीं दिया।	لم يجد آخر تشغيل أي فرص لأن مواقع الوظائف لم تستجب.
+Back to latest run	नवीनतम रन पर वापस	العودة إلى آخر تشغيل
+Could not load that run.	वह रन लोड नहीं हो सका।	تعذّر تحميل ذلك التشغيل.
+Company career pages	कंपनी करियर पेज	صفحات الوظائف لدى الشركات
+Not used for these locations	इन स्थानों के लिए उपयोग नहीं होता	لا يُستخدم لهذه المواقع
+Open the same search on Naukri, Indeed, Foundit and WorkIndia.	वही खोज Naukri, Indeed, Foundit और WorkIndia पर खोलें।	افتح البحث نفسه على Naukri وIndeed وFoundit وWorkIndia.
+listings load only in a browser	लिस्टिंग केवल ब्राउज़र में खुलती हैं	لا تظهر الإعلانات إلا في المتصفح
+lists jobs in Europe	यूरोप की नौकरियाँ दिखाता है	يعرض وظائف في أوروبا
+With up to 2 years of experience, a posting that does not state the experience it needs is shown only when it is clearly entry-level, so you only see jobs at your level.	अधिकतम 2 वर्ष के अनुभव पर, जो पोस्टिंग ज़रूरी अनुभव नहीं बताती वह तभी दिखती है जब वह साफ़ तौर पर एंट्री-लेवल हो, ताकि आपको केवल आपके स्तर की नौकरियाँ दिखें।	مع خبرة حتى سنتين، لا يظهر الإعلان الذي لا يذكر الخبرة المطلوبة إلا إذا كان واضحًا أنه لمستوى المبتدئين، لترى الوظائف المناسبة لمستواك فقط.
 """
 
 # (English regex, Hindi template, Arabic template). $1 = captured value,
@@ -962,18 +1076,34 @@ PATTERNS = [
     (r"(\d+) shown of (\d+) found", "$2 मिलीं, $1 दिखाई गईं", "عُرضت $1 من $2"),
     (r"(\d+) found, none fit your experience, role or location", "$1 मिलीं, कोई आपके अनुभव, भूमिका या स्थान से मेल नहीं खाती", "وُجدت $1، ولا تناسب أيٌّ منها خبرتك أو دورك أو موقعك"),
     (r"Not connected: (.+)\. These search Indian job boards beyond LinkedIn and Naukri; connecting them needs an API key from each provider\.", "जुड़े नहीं: $1। ये LinkedIn और Naukri से आगे भारतीय जॉब बोर्ड खोजते हैं; इन्हें जोड़ने के लिए हर प्रदाता की API की चाहिए।", "غير متصلة: $1. تبحث هذه في مواقع وظائف هندية إلى جانب LinkedIn وNaukri؛ ويتطلب ربطها مفتاح API من كل مزوّد."),
+    ('Not shown: (.+)', 'नहीं दिखाई गईं: $L1', 'لم تُعرض: $L1'),
+    ('(\\d+) outside your locations', '$1 आपके स्थानों से बाहर', '$1 خارج مواقعك'),
+    ('(\\d+) need more experience than you have', '$1 में आपसे ज़्यादा अनुभव चाहिए', '$1 تتطلب خبرة أكثر مما لديك'),
+    ('(\\d+) do not state the experience needed', '$1 में ज़रूरी अनुभव नहीं बताया गया', '$1 لا تذكر الخبرة المطلوبة'),
+    ('(\\d+) a different role', '$1 अलग भूमिका', '$1 لدور مختلف'),
+    ('(\\d+) skills do not match', '$1 में कौशल मेल नहीं खाते', '$1 لا تطابق مهاراتها'),
+    ('(\\d+) remote \\(you turned remote off\\)', '$1 रिमोट (आपने रिमोट बंद किया है)', '$1 عن بُعد (أوقفت خيار العمل عن بُعد)'),
+    ('(\\d+) job details hidden by the site', '$1 के विवरण साइट ने छिपाए', '$1 أخفى الموقع تفاصيلها'),
+    ('(\\d+) no company named', '$1 में कंपनी का नाम नहीं', '$1 بلا اسم شركة'),
+    ('(\\d+) search pages instead of postings', '$1 पोस्टिंग की जगह सर्च पेज', '$1 صفحات بحث وليست إعلانات'),
+    ('(\\d+) more matched \\(per-source limit reached\\)', '$1 और मेल खाईं (प्रति स्रोत सीमा पूरी)', '$1 أخرى مطابقة (بلغ حد كل مصدر)'),
+    ('(\\d+) expired or duplicates', '$1 समाप्त या दोहराई गईं', '$1 منتهية أو مكررة'),
+    ('Show your (\\d+) leads from (.+)', '$2 की अपनी $1 लीड्स दिखाएँ', 'اعرض فرصك الـ$1 من $2'),
+    ('Showing leads from your run on (.+)', '$1 के रन की लीड्स दिखाई जा रही हैं', 'تُعرض فرص تشغيلك في $1'),
+    ('(.+) You can enter your details yourself\\.', '$1 आप अपना विवरण खुद भर सकते हैं।', '$1 يمكنك إدخال بياناتك بنفسك.'),
+    ('Saved resume: (.+)\\. Upload a file only to replace it\\.', 'सहेजा गया रिज़्यूमे: $1। केवल बदलने के लिए फ़ाइल अपलोड करें।', 'السيرة الذاتية المحفوظة: $1. ارفع ملفًا فقط لاستبدالها.'),
     (r"(.+) \(opens in a new tab\)", "$1 (नए टैब में खुलता है)", "$1 (يفتح في علامة تبويب جديدة)"),
 ]
 
 # Our own sentences that contain links or markup, swapped whole.
 HTML = {
     "consent": (
-        'मैं <a href="/privacy">गोपनीयता सूचना</a> से सहमत हूँ। मेरा रिज़्यूमे केवल उसे स्कोर करने, नौकरियाँ ढूँढने, रिज़्यूमे अनुकूलित करने और ड्राफ़्ट तैयार करने के लिए उपयोग होगा। रिक्रूटर ईमेल हर एक की मेरी स्वीकृति के बाद ही भेजे जाएँगे।',
-        'أوافق على <a href="/privacy">إشعار الخصوصية</a>. تُستخدم سيرتي الذاتية فقط لتقييمها والعثور على الوظائف وتخصيص السير وإعداد المسودات. ولا تُرسل رسائل مسؤولي التوظيف إلا بعد موافقتي على كل واحدة.',
+        'मैं <a href="/privacy">गोपनीयता सूचना</a> से सहमत हूँ। रिक्रूटर ईमेल हर एक की मेरी स्वीकृति के बाद ही भेजे जाते हैं।',
+        'أوافق على <a href="/privacy">إشعار الخصوصية</a>. لا تُرسل رسائل مسؤولي التوظيف إلا بعد موافقتي على كل واحدة.',
     ),
     "required-note": (
-        '<span class="req">*</span> से चिह्नित फ़ील्ड ज़रूरी हैं।',
-        'الحقول المعلَّمة بـ <span class="req">*</span> مطلوبة.',
+        '<span class="req">*</span> ज़रूरी',
+        '<span class="req">*</span> مطلوب',
     ),
 }
 

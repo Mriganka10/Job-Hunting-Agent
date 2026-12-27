@@ -34,6 +34,7 @@ from urllib.parse import quote_plus
 
 import requests
 
+from .locations import COUNTRY_NAME as COUNTRY_NAMES
 from . import http_client
 from .job_validation import normalize_employment_type, normalize_workplace_mode, parse_salary
 from .models import CandidateProfile, JobLead
@@ -87,11 +88,13 @@ class _PartnerAdapter:
     def search(self, intent: SearchIntent, config: SearchConfig, profile: CandidateProfile) -> list[JobLead]:
         del profile
         self._failures = 0
+        self.last_error = ""
         if not self.enabled():
             return []
         try:
             return self._search(intent, config)
         except Exception as exc:  # never let one partner break a run
+            self.last_error = type(exc).__name__
             logger.warning("%s search failed: %s", self.name, type(exc).__name__)
             return []
 
@@ -136,6 +139,47 @@ def _india_eligible_remote(location: str) -> bool:
     return bool(INDIA_ELIGIBLE_REMOTE.search(text)) and (bool(re.search(r"\bindia\b", text, re.I)) or not FOREIGN_ONLY.search(text))
 
 
+def _place(location: str):
+    from .locations import resolve
+
+    return resolve(location)
+
+
+def allowed_countries(intent: SearchIntent) -> set[str]:
+    """Countries the user chose (India when only Remote or nothing is chosen)."""
+    countries = {_place(item).country for item in intent.locations if _place(item).country}
+    return countries or {"IN"}
+
+
+def remote_eligible(location: str, intent: SearchIntent) -> bool:
+    """A remote posting open to someone in the user's chosen countries."""
+    from .locations import is_foreign_only
+
+    allowed = allowed_countries(intent)
+    if allowed == {"IN"}:
+        return _india_eligible_remote(location)
+    return not is_foreign_only(location or "Anywhere", allowed)
+
+
+# Countries each keyed source covers (ISO codes), and its regional settings.
+ADZUNA_COUNTRIES = {"IN", "GB", "US", "AT", "AU", "BE", "BR", "CA", "CH", "DE", "ES", "FR", "IT", "MX", "NL", "NZ", "PL", "SG", "ZA"}
+ADZUNA_CURRENCY = {"IN": "INR", "GB": "GBP", "US": "USD", "AU": "AUD", "CA": "CAD", "SG": "SGD", "NZ": "NZD", "ZA": "ZAR",
+                   "BR": "BRL", "MX": "MXN", "CH": "CHF", "PL": "PLN"}
+CAREERJET_LOCALES = {"IN": "en_IN", "GB": "en_GB", "US": "en_US", "AU": "en_AU", "CA": "en_CA", "IE": "en_IE", "NZ": "en_NZ",
+                     "SG": "en_SG", "AE": "en_AE", "ZA": "en_ZA", "MY": "en_MY", "PH": "en_PH", "DE": "de_DE", "FR": "fr_FR",
+                     "NL": "nl_NL", "ES": "es_ES", "IT": "it_IT", "BE": "fr_BE", "CH": "de_CH", "AT": "de_AT", "PL": "pl_PL",
+                     "SA": "en_SA", "QA": "en_QA", "KW": "en_KW", "OM": "en_OM", "BH": "en_BH", "HK": "en_HK", "JP": "ja_JP"}
+
+
+def _search_place(location: str, intent: SearchIntent):
+    """(place, country code) for one searched location; Remote searches the first chosen country."""
+    place = _place(location)
+    if place.kind == "remote":
+        countries = [code for code in (_place(item).country for item in intent.locations) if code]
+        return place, (countries[0] if countries else "IN")
+    return place, place.country or "IN"
+
+
 # ---------------------------------------------------------------------------
 # Adzuna (India) - https://developer.adzuna.com
 # ---------------------------------------------------------------------------
@@ -155,27 +199,31 @@ class AdzunaAdapter(_PartnerAdapter):
         for role, location in _query_pairs(intent, 6):
             if self._stop():
                 break
-            what = f"{role} remote" if _is_remote_location(location) else role
+            place, country = _search_place(location, intent)
+            if country not in ADZUNA_COUNTRIES:
+                continue
+            what = f"{role} remote" if place.kind == "remote" else role
             params = {
                 "app_id": app_id, "app_key": app_key, "results_per_page": 50, "what": what,
                 "max_days_old": max(1, config.freshness_days), "sort_by": "date", "content-type": "application/json",
             }
-            if not _is_remote_location(location):
-                params["where"] = location
-            url = self.endpoint + "?" + "&".join(f"{key}={quote_plus(str(value))}" for key, value in params.items())
+            if place.kind in {"city", "state"}:
+                params["where"] = place.short
+            endpoint = self.endpoint.replace("/jobs/in/", f"/jobs/{country.lower()}/")
+            url = endpoint + "?" + "&".join(f"{key}={quote_plus(str(value))}" for key, value in params.items())
             try:
                 payload = http_client.get_json(url, headers=HEADERS, timeout=API_TIMEOUT, ttl_seconds=QUERY_CACHE_SECONDS)
             except (requests.RequestException, ValueError, TypeError) as exc:
                 self._fail(exc)
                 continue
             for record in (payload or {}).get("results") or []:
-                lead = self._lead(record, location, config)
+                lead = self._lead(record, location, config, ADZUNA_CURRENCY.get(country, ""))
                 if lead and lead.url not in seen and _role_matches(lead.title, intent):
                     seen.add(lead.url)
                     leads.append(lead)
         return leads
 
-    def _lead(self, record: dict, searched: str, config: SearchConfig) -> JobLead | None:
+    def _lead(self, record: dict, searched: str, config: SearchConfig, currency: str = "INR") -> JobLead | None:
         if not isinstance(record, dict):
             return None
         title = _clean_html(str(record.get("title") or ""))
@@ -197,7 +245,7 @@ class AdzunaAdapter(_PartnerAdapter):
             posted_at=str(record.get("created") or ""),
             salary_min=None if predicted or salary_min is None else float(salary_min),
             salary_max=None if predicted or salary_max is None else float(salary_max),
-            salary_currency="" if predicted or salary_min is None else "INR",
+            salary_currency="" if predicted or salary_min is None else currency,
             workplace_mode=normalize_workplace_mode(description, location),
             employment_type=normalize_employment_type(str(record.get("contract_time") or "unknown")),
             source_validated=True,
@@ -238,13 +286,17 @@ class CareerjetAdapter(_PartnerAdapter):
         for role, location in _query_pairs(intent, 6):
             if self._stop():
                 break
+            place, country = _search_place(location, intent)
+            locale = CAREERJET_LOCALES.get(country)
+            if not locale:
+                continue
             params = {
-                "locale_code": "en_IN", "keywords": f"{role} remote" if _is_remote_location(location) else role,
+                "locale_code": locale, "keywords": f"{role} remote" if place.kind == "remote" else role,
                 "page_size": 50, "page": 1, "sort": "date", "fragment_size": 400,
                 "user_ip": client.user_ip, "user_agent": client.user_agent,
             }
-            if not _is_remote_location(location):
-                params["location"] = location
+            if place.kind in {"city", "state"}:
+                params["location"] = place.short
             url = self.endpoint + "?" + "&".join(f"{key}={quote_plus(str(value))}" for key, value in params.items())
             try:
                 payload = http_client.get_json(url, headers=headers, timeout=API_TIMEOUT, ttl_seconds=QUERY_CACHE_SECONDS)
@@ -325,9 +377,10 @@ class JoobleAdapter(_PartnerAdapter):
         for role, location in _query_pairs(intent, 6):
             if self._stop():
                 break
+            place, country = _search_place(location, intent)
             body = {
-                "keywords": f"{role} remote" if _is_remote_location(location) else role,
-                "location": "India" if _is_remote_location(location) else f"{location}, India",
+                "keywords": f"{role} remote" if place.kind == "remote" else role,
+                "location": (COUNTRY_NAMES.get(country, "India") if place.kind == "remote" else place.search_text),
                 "page": 1, "ResultOnPage": 40, "datecreatedfrom": since,
             }
             try:
@@ -415,7 +468,7 @@ class JobicyAdapter(_PartnerAdapter):
             title = _clean_html(str(record.get("jobTitle") or ""))
             url = str(record.get("url") or "")
             geo = _clean_html(str(record.get("jobGeo") or "Anywhere"))
-            if not title or not url.startswith("https://jobicy.com/") or not _role_matches(title, intent) or not _india_eligible_remote(geo):
+            if not title or not url.startswith("https://jobicy.com/") or not _role_matches(title, intent) or not remote_eligible(geo, intent):
                 continue
             description = _clean_html(str(record.get("jobDescription") or record.get("jobExcerpt") or ""))
             level = record.get("jobLevel") or ""
@@ -476,7 +529,7 @@ class RemoteOKAdapter(_PartnerAdapter):
             # Link back to the Remote OK posting page, as their terms require.
             url = str(record.get("url") or "")
             location = _clean_html(str(record.get("location") or "Worldwide"))
-            if not title or not url.startswith("https://remoteok.com/") or not _role_matches(title, intent) or not _india_eligible_remote(location):
+            if not title or not url.startswith("https://remoteok.com/") or not _role_matches(title, intent) or not remote_eligible(location, intent):
                 continue
             tags = [str(tag) for tag in record.get("tags") or [] if str(tag).strip()]
             description = _clean_html(str(record.get("description") or ""))
@@ -556,15 +609,18 @@ class JSearchAdapter(_PartnerAdapter):
         for role, location in _query_pairs(intent, budget):
             if self._stop():
                 break
-            remote = _is_remote_location(location)
+            place, country = _search_place(location, intent)
+            remote = place.kind == "remote"
             params = {
-                "query": f"{role} jobs in India" if remote else f"{role} jobs in {location}, India",
-                "page": 1, "num_pages": 1, "country": "in", "date_posted": self._date_posted(config.freshness_days),
+                "query": f"{role} jobs in {COUNTRY_NAMES.get(country, 'India')}" if remote else f"{role} jobs in {place.search_text}",
+                "page": 1, "num_pages": 1, "country": country.lower(), "date_posted": self._date_posted(config.freshness_days),
             }
             if remote:
                 params["work_from_home"] = "true"
-            if intent.experience_years < 3:
-                # Google for Jobs' own experience filter; leads are still checked one by one.
+            if intent.experience_years < 3 and os.getenv("JOB_AGENT_JSEARCH_EXPERIENCE_FILTER", "").strip().lower() in {"1", "true", "yes"}:
+                # Optional: Google for Jobs' own experience filter. Off by default because
+                # Google tags few postings, so the filter returned only a handful of jobs;
+                # every lead's stated experience is still checked one by one in ranking.
                 params["job_requirements"] = "under_3_years_experience,no_experience"
             url = endpoint + "?" + "&".join(f"{key}={quote_plus(str(value))}" for key, value in params.items())
             try:
@@ -574,14 +630,14 @@ class JSearchAdapter(_PartnerAdapter):
                 continue
             records = payload.get("data") if isinstance(payload, dict) else None
             for record in records or []:
-                lead = self._lead(record, location, config)
+                lead = self._lead(record, location, config, allowed_countries(intent))
                 key = (lead.url if lead else "").casefold()
                 if lead and key not in seen and _role_matches(lead.title, intent):
                     seen.add(key)
                     leads.append(lead)
         return leads
 
-    def _lead(self, record: dict, searched: str, config: SearchConfig) -> JobLead | None:
+    def _lead(self, record: dict, searched: str, config: SearchConfig, countries: set[str] | None = None) -> JobLead | None:
         if not isinstance(record, dict):
             return None
         title = _clean_html(str(record.get("job_title") or ""))
@@ -589,8 +645,9 @@ class JSearchAdapter(_PartnerAdapter):
         if not title or not url.startswith(("https://", "http://")):
             return None
         country = str(record.get("job_country") or "").upper()
+        country = "IN" if country == "INDIA" else country
         remote = bool(record.get("job_is_remote"))
-        if country and country not in {"IN", "INDIA"} and not remote:
+        if country and country not in (countries or {"IN"}) and not remote:
             return None
         city = ", ".join(part for part in (str(record.get("job_city") or ""), str(record.get("job_state") or "")) if part)
         location = city or ("Remote" if remote else searched)
@@ -667,7 +724,7 @@ def partner_status() -> dict[str, bool]:
 SOURCE_LABELS = {
     "linkedin": "LinkedIn", "naukri": "Naukri", "himalayas": "Himalayas", "remotive": "Remotive",
     "arbeitnow": "Arbeitnow", "jobicy": "Jobicy", "remoteok": "Remote OK", "adzuna": "Adzuna",
-    "careerjet": "Careerjet", "jooble": "Jooble",
+    "careerjet": "Careerjet", "jooble": "Jooble", "careers": "Company career pages",
     "jsearch": "Google for Jobs (Indeed, Foundit, WorkIndia, Shine & more)",
 }
 # Portals whose listings arrive through Google for Jobs (JSearch).

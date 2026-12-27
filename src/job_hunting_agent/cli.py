@@ -26,10 +26,19 @@ def main() -> None:
     serve_parser.add_argument("--host", default=os.getenv("HOST", "127.0.0.1"), help="Host for the web UI")
     serve_parser.add_argument("--port", type=int, default=int(os.getenv("PORT", "8000")), help="Port for the web UI")
 
+    check_parser = subparsers.add_parser(
+        "check-sources", help="Search every job source once and show which ones answer, without a resume")
+    check_parser.add_argument("--role", action="append", required=True, help="Target role, e.g. 'Data Scientist' (repeatable)")
+    check_parser.add_argument("--location", action="append", default=[], help="City or Remote (repeatable)")
+    check_parser.add_argument("--skill", action="append", default=[], help="Skill (repeatable)")
+    check_parser.add_argument("--experience", type=float, default=1.0, help="Years of experience")
+
     args = parser.parse_args()
     if args.command == "serve":
         _serve(args.host, args.port)
         return
+    if args.command == "check-sources":
+        raise SystemExit(check_sources(args.role, args.location, args.skill, args.experience))
 
     config = load_config(args.config)
     agent = JobHuntingAgent(config)
@@ -97,3 +106,49 @@ def _serve(host: str, port: int) -> None:
         raise SystemExit("Install web dependencies with: pip install -e '.[dev,docs]'") from exc
 
     uvicorn.run("job_hunting_agent.web:app", host=host, port=port, reload=False)
+
+
+def check_sources(roles: list[str], locations: list[str], skills: list[str], experience: float) -> int:
+    """Query each job source once and print whether it answered. Exit code 1 when none did."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from . import source_health
+    from .config import SearchConfig
+    from .models import CandidateProfile
+    from .portals import SearchIntent, get_adapters
+
+    intent = SearchIntent(tuple(roles), tuple(skills), tuple(locations or ["India"]), experience)
+    config = SearchConfig()
+    profile = CandidateProfile(target_roles=tuple(roles), locations=intent.locations, skills=tuple(skills), experience_years=experience)
+    deadline = time.monotonic() + 45
+
+    def probe(adapter) -> tuple[str, str, str, int, float]:
+        name = getattr(adapter, "name", "source")
+        enabled = getattr(adapter, "enabled", None)
+        if callable(enabled) and not enabled():
+            return name, "disabled", "no API key set", 0, 0.0
+        adapter.deadline = deadline
+        started = time.monotonic()
+        error = ""
+        try:
+            leads = adapter.search(intent, config, profile)
+            error = str(getattr(adapter, "last_error", "") or "")
+        except Exception as exc:  # report, do not crash the check
+            leads, error = [], type(exc).__name__
+        status, detail = source_health.classify(name, started, len(leads), error)
+        return name, status, detail, len(leads), time.monotonic() - started
+
+    with ThreadPoolExecutor(max_workers=6) as executor:
+        rows = list(executor.map(probe, get_adapters(config.portals)))
+    print(f"Roles: {', '.join(roles)} | Locations: {', '.join(intent.locations)} | Experience: {experience:g} years\n")
+    print(f"{'Source':<12}{'Status':<14}{'Leads':>6}  {'Seconds':>7}  Detail")
+    for name, status, detail, count, seconds in rows:
+        print(f"{name:<12}{status:<14}{count:>6}  {seconds:>7.1f}  {detail}")
+    answered = [row for row in rows if row[1] in source_health.ANSWERED]
+    enabled = [row for row in rows if row[1] != "disabled"]
+    print()
+    if not answered:
+        print("No job source answered. Check the internet connection, VPN, proxy or firewall on this machine.")
+        return 1
+    print(f"{len(answered)} of {len(enabled)} enabled sources answered.")
+    return 0

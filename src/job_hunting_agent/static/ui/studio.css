@@ -1,0 +1,68 @@
+/*
+ * Practice studios (Mock Test, Mock Interview) in the Kairoz palette.
+ *
+ * Loaded after each studio's own styles. It only sets colour, borders and
+ * focus; layout, sizes and behaviour stay as the studio pages define them.
+ * The studios are a dark "exam room": deep teal surfaces, Kairoz teal for
+ * actions and the current choice, and a warm sand for tips and warnings.
+ */
+:root {
+  --studio-bg: #071c1c;
+  --studio-surface: #0c2a29;
+  --studio-raised: #113735;
+  --studio-line: rgba(143, 196, 191, .22);
+  --studio-line-strong: rgba(143, 196, 191, .42);
+  --studio-text: #e6f2f1;
+  --studio-muted: #9dbdba;
+  --studio-teal: #0f9a94;
+  --studio-teal-hover: #13aca5;
+  --studio-teal-soft: rgba(47, 176, 170, .16);
+  --studio-teal-text: #7fd6cf;
+  --studio-sand: #d9a441;
+  --studio-sand-soft: rgba(217, 164, 65, .14);
+  --studio-good: #34b27b;
+  --studio-bad: #e0675c;
+}
+
+body { background: var(--studio-bg) radial-gradient(1200px 600px at 50% -10%, #0f3735 0%, rgba(7, 28, 28, 0) 70%) no-repeat; background-attachment: scroll; color: var(--studio-text); }
+a, main a:not(.btn):not(.button) { color: var(--studio-teal-text); }
+a:hover { color: #a6e6e0; }
+:focus-visible { outline: 2px solid var(--studio-teal-text); outline-offset: 2px; }
+
+/* Frames */
+.shell, .studio-shell { background: rgba(9, 33, 32, .92); border-color: var(--studio-line); box-shadow: 0 24px 60px rgba(0, 0, 0, .35); }
+.shell-top, .studio-top { background: #0a2524; border-bottom-color: var(--studio-line); }
+.room-panel, .panel, .card { border-color: var(--studio-line); }
+.panel-head { background: rgba(14, 46, 45, .9); border-bottom-color: var(--studio-line); }
+.panel-title { color: var(--studio-text); }
+.top-stats, .session-stats { color: var(--studio-muted); }
+.top-stats strong, .session-stats strong { color: var(--studio-text); }
+
+/* Buttons: one primary action colour, quiet secondary buttons */
+.btn.primary, button.primary, .primary { background: var(--studio-teal); color: #fff; }
+.btn.primary:hover:not(:disabled), button.primary:hover:not(:disabled) { background: var(--studio-teal-hover); }
+.btn.ghost, button.ghost, .ghost { background: var(--studio-teal-soft); color: var(--studio-text); border: 1px solid var(--studio-line-strong); }
+.btn.ghost:hover:not(:disabled), button.ghost:hover:not(:disabled) { background: rgba(47, 176, 170, .26); }
+.btn.success { background: var(--studio-good); }
+.btn.warn { background: var(--studio-sand); color: #1b1405; }
+td button { color: var(--studio-teal-text); }
+
+/* Choices */
+.chip, .pill { background: var(--studio-teal-soft); border-color: var(--studio-line-strong); color: #bfe6e2; }
+.segmented button, .palette button, .filters button { background: var(--studio-surface); border-color: var(--studio-line-strong); color: var(--studio-text); }
+.segmented button[aria-pressed="true"], .filters button[aria-pressed="true"] { background: rgba(15, 154, 148, .28); border-color: var(--studio-teal-text); box-shadow: inset 0 0 0 1px var(--studio-teal-text); }
+.segmented button small { color: var(--studio-muted); }
+.palette button.answered { background: rgba(52, 178, 123, .22); border-color: rgba(52, 178, 123, .6); }
+.palette button.current { box-shadow: 0 0 0 2px var(--studio-teal-text); }
+.palette button.marked::after { background: var(--studio-sand); }
+select, input, textarea { background-color: var(--studio-surface); color: var(--studio-text); border-color: var(--studio-line-strong); }
+
+/* Interview stage: a calm teal room, without the old watermark words */
+.stage { background: radial-gradient(120% 90% at 50% 28%, #12706b 0%, #0b4a47 52%, #062c2b 100%); }
+.stage-logo { display: none; }
+.stage-controls { background: rgba(3, 20, 20, .72); border-color: rgba(255, 255, 255, .16); }
+
+/* Camera boxes */
+.assessment-camera { background: #031414; border-color: var(--studio-line-strong); }
+.assessment-camera-message { color: var(--studio-muted); background: rgba(3, 20, 20, .6); }
+.assessment-camera-message.warn { color: #f1d28e; background: rgba(3, 20, 20, .8); box-shadow: inset 0 0 0 2px var(--studio-sand); }

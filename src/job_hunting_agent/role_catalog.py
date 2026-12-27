@@ -93,7 +93,34 @@ ROLE_GROUPS: dict[str, tuple[str, ...]] = {
     ),
 }
 
-ROLE_CATALOG: tuple[str, ...] = tuple(dict.fromkeys(role for roles in ROLE_GROUPS.values() for role in roles))
+# The full worldwide list (role_titles.py), plus the Indian-market titles above.
+from .role_titles import TITLE_GROUPS  # noqa: E402
+
+_LEGACY_GROUPS = ROLE_GROUPS
+ROLE_GROUPS = {group: tuple(titles) for group, titles in TITLE_GROUPS.items()}
+_known = {title.casefold() for titles in ROLE_GROUPS.values() for title in titles}
+_extra = tuple(dict.fromkeys(
+    title for titles in _LEGACY_GROUPS.values() for title in titles if title.casefold() not in _known
+))
+if _extra:
+    ROLE_GROUPS["Other roles"] = _extra
+
+
+def _dedupe(titles):
+    seen: set[str] = set()
+    for title in titles:
+        if title.casefold() not in seen:
+            seen.add(title.casefold())
+            yield title
+
+
+ROLE_CATALOG: tuple[str, ...] = tuple(_dedupe(role for roles in ROLE_GROUPS.values() for role in roles))
+
+# Seniority and level words the picker can put in front of any title.
+TITLE_PREFIXES: tuple[str, ...] = (
+    "Senior", "Junior", "Lead", "Principal", "Staff", "Associate", "Assistant", "Trainee", "Head of", "Chief",
+    "Deputy", "Graduate", "Entry Level", "Intern",
+)
 
 # Shown when the field is focused and empty: in-demand roles across families.
 DEFAULT_ROLES: tuple[str, ...] = (
@@ -115,6 +142,7 @@ def catalog_payload(resume_roles: tuple[str, ...] | list[str] = ()) -> dict:
         "roles": [{"title": role, "group": _GROUP_OF.get(role, "")} for role in ROLE_CATALOG],
         "defaults": defaults,
         "from_resume": from_resume,
+        "prefixes": list(TITLE_PREFIXES),
     }
 
 
@@ -284,3 +312,12 @@ def related_titles(roles: tuple[str, ...]) -> tuple[str, ...]:
             if title.casefold() not in targets:
                 found.append(title)
     return tuple(dict.fromkeys(found))
+
+
+def canonical_title(value: str) -> str:
+    """A title as the catalog spells it ("data analyst" -> "Data Analyst"); otherwise as written."""
+    text = " ".join(str(value or "").split()).strip(" ,;|")
+    if not text:
+        return ""
+    lookup = {role.casefold(): role for role in ROLE_CATALOG}
+    return lookup.get(text.casefold(), text)

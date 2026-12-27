@@ -85,12 +85,25 @@ class RemotiveAdapter:
         return leads
 
 
+EUROPE = frozenset({
+    "DE", "AT", "CH", "NL", "BE", "LU", "FR", "IE", "GB", "DK", "SE", "NO", "FI", "IS", "PL", "CZ", "SK", "HU", "SI",
+    "HR", "RO", "BG", "GR", "CY", "MT", "IT", "ES", "PT", "EE", "LV", "LT",
+})
+
+
 class ArbeitnowAdapter:
     name = "arbeitnow"
     endpoint = "https://www.arbeitnow.com/api/job-board-api"
 
     def search(self, intent: SearchIntent, config: SearchConfig, profile: CandidateProfile) -> list[JobLead]:
         del profile
+        from .locations import resolve
+
+        places = [resolve(item) for item in intent.locations]
+        if places and not any(place.kind == "remote" or place.country in EUROPE for place in places):
+            # Arbeitnow lists jobs in Germany and the rest of Europe.
+            self.last_error = "region:lists jobs in Europe"
+            return []
         leads: list[JobLead] = []
         for page in range(1, 4):
             if _out_of_time(self):
@@ -167,8 +180,13 @@ class HimalayasAdapter:
                 query_roles.append("AI Engineer")
             elif normalized == "ml engineer":
                 query_roles.append("Machine Learning Engineer")
+        from .locations import COUNTRY_NAME, resolve
+
+        chosen = [resolve(item).country for item in intent.locations if resolve(item).country]
+        allowed = set(chosen) or {"IN"}
+        country = chosen[0] if chosen else "IN"
         for role in dict.fromkeys(query_roles):
-            params = f"q={quote_plus(role)}&country=IN&sort=recent"
+            params = f"q={quote_plus(role)}&country={country}&sort=recent"
             if seniority:
                 params += f"&seniority={quote_plus(seniority)}"
             for page in (1, 2, 3):
@@ -198,7 +216,7 @@ class HimalayasAdapter:
                     if not isinstance(restrictions, list):
                         continue
                     if restrictions and not any(
-                        str(item.get("alpha2") or "").upper() == "IN"
+                        str(item.get("alpha2") or "").upper() in allowed
                         for item in restrictions if isinstance(item, dict)
                     ):
                         continue
@@ -206,7 +224,7 @@ class HimalayasAdapter:
                     leads.append(JobLead(
                         portal=self.name, title=title,
                         company=str(record.get("companyName") or "").strip(),
-                        location="Remote India" if restrictions else "Remote worldwide",
+                        location=f"Remote {COUNTRY_NAME.get(country, 'India')}" if restrictions else "Remote worldwide",
                         url=url, description=description[:12000],
                         source_id=str(record.get("guid") or url),
                         posted_at=str(record.get("pubDate") or ""),

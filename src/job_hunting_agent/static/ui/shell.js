@@ -11,7 +11,7 @@
     try { localStorage.setItem(THEME_KEY, value); } catch (_) { /* private mode: keep the in-memory choice */ }
   }
   function applyTheme(value) {
-    root.setAttribute('data-theme', value === 'light' ? 'light' : 'dark');
+    root.setAttribute('data-theme', value === 'dark' ? 'dark' : 'light');
     document.querySelectorAll('[data-theme-toggle]').forEach((button) => {
       const light = value === 'light';
       button.setAttribute('aria-pressed', String(light));
@@ -19,7 +19,7 @@
       button.title = light ? 'Dark theme' : 'Light theme';
     });
   }
-  applyTheme(storedTheme() || 'dark');
+  applyTheme(storedTheme() || 'light');
 
   function escapeHtml(value) {
     return String(value === null || value === undefined ? '' : value)

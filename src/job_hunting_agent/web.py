@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import base64
 import json
+from html import escape as html_escape
 import os
 import re
 import secrets
@@ -43,6 +44,8 @@ from .db import (
     disable_schedule,
     email_verification,
     ensure_user,
+    account_name,
+    set_account_name,
     init_db,
     latest_runs,
     latest_mock_interviews,
@@ -602,7 +605,7 @@ def mock_interview_page(job_agent_session: str | None = Cookie(default=None, ali
     user_email = current_user_email(job_agent_session)
     if not user_email:
         return RedirectResponse("/login", status_code=303)
-    return _localized(_mock_interview_page(user_email), jha_lang)
+    return _localized(_studio_palette(_mock_interview_page(user_email)), jha_lang)
 
 
 @app.get("/mock-test", response_class=HTMLResponse)
@@ -638,7 +641,7 @@ def request_otp(request: Request, email: Annotated[str, Form()] = "") -> dict:
         if not _ses_email_verified(normalized):
             raise HTTPException(
                 status_code=403,
-                detail="This email isn't verified yet. Use New User Registration, click the link in the verification email, then request your sign-in code here.",
+                detail="This email isn't verified yet. Create an account first, open the link in the verification email, then request your sign-in code here.",
             )
     otp = f"{secrets.randbelow(1_000_000):06d}"
     expires_at = datetime.now(timezone.utc) + timedelta(minutes=OTP_TTL_MINUTES)
@@ -659,9 +662,14 @@ def request_otp(request: Request, email: Annotated[str, Form()] = "") -> dict:
 
 
 @app.post("/api/auth/register-email")
-def register_email(request: Request, email: Annotated[str, Form()] = "") -> dict:
+def register_email(request: Request, email: Annotated[str, Form()] = "", name: Annotated[str, Form()] = "") -> dict:
     normalized = _validated_email(email)
     enforce_limit("register_ip", _client_ip(request))
+    if name.strip():
+        try:
+            set_account_name(normalized, name)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
     current = email_verification(normalized)
     status = (current or {}).get("status", "")
     if status.upper() == "SUCCESS" or (EMAIL_PROVIDER == "ses" and _ses_email_verified(normalized)):
@@ -734,6 +742,7 @@ def dashboard(job_agent_session: str | None = Cookie(default=None, alias=SESSION
     profile = _profile_for_user(user_email)
     return {
         "profile": profile,
+        "account_name": account_name(user_email),
         "latest_run": latest_run,
         "scheduler": scheduler_snapshot,
         "portal_search_links": portal_search_links(
@@ -744,10 +753,43 @@ def dashboard(job_agent_session: str | None = Cookie(default=None, alias=SESSION
     }
 
 
+@app.get("/api/account/name")
+def read_account_name(job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    user_email = require_user(job_agent_session)
+    return {"account_name": account_name(user_email), "email": user_email}
+
+
+@app.post("/api/account/name")
+def update_account_name(
+    payload: Annotated[dict, Body()],
+    job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE),
+) -> dict:
+    """The name shown in the greeting. It belongs to the account, not to any resume."""
+    user_email = require_user(job_agent_session)
+    try:
+        name = set_account_name(user_email, str(payload.get("name") or ""))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"account_name": name}
+
+
 @app.get("/api/runs")
 def runs(job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
     user_email = require_user(job_agent_session)
     return {"runs": [_run_with_payload_id(run) for run in latest_runs(user_email, limit=1)]}
+
+
+@app.get("/api/runs/{run_id}")
+def run_detail(
+    run_id: int,
+    job_agent_session: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+) -> dict:
+    """One earlier run of the signed-in user, shaped like the latest run."""
+    user_email = require_user(job_agent_session)
+    run = run_for_user(user_email, run_id)
+    if not run:
+        raise HTTPException(status_code=404, detail="Run not found.")
+    return {"run": _run_with_payload_id(run)}
 
 
 @app.get("/api/runs/{run_id}/jobs")
@@ -1318,13 +1360,13 @@ async def extract_resume_details(
         raise HTTPException(status_code=400, detail="This file is empty.")
 
     def _parse() -> dict:
-        from .profile_extract import extract_profile_details
+        from .profile_extract import extract_profile
         from .resume import parse_resume
 
         with tempfile.TemporaryDirectory(prefix="resume-extract-") as folder:
             path = Path(folder) / f"resume{suffix}"
             path.write_bytes(data)
-            return extract_profile_details(parse_resume(path))
+            return extract_profile(path, parse_resume(path))
 
     try:
         details = await run_in_threadpool(_parse)
@@ -1336,13 +1378,34 @@ async def extract_resume_details(
     return details
 
 
+def _cached_json(request: Request, payload: dict) -> Response:
+    """A large, rarely changing list: gzip it and let the browser keep it for a day."""
+    import gzip
+
+    body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    headers = {"Cache-Control": "private, max-age=86400", "Vary": "Accept-Encoding"}
+    if "gzip" in request.headers.get("accept-encoding", "").lower():
+        headers["Content-Encoding"] = "gzip"
+        body = gzip.compress(body, compresslevel=6)
+    return Response(content=body, media_type="application/json", headers=headers)
+
+
 @app.get("/api/roles")
-def role_suggestions(job_agent_session: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None) -> dict:
+def role_suggestions(request: Request, job_agent_session: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None) -> Response:
     """Job titles for the Target roles suggestions; filtered in the browser as the user types."""
     require_user(job_agent_session)
     from .role_catalog import catalog_payload
 
-    return catalog_payload()
+    return _cached_json(request, catalog_payload())
+
+
+@app.get("/api/locations")
+def location_suggestions(request: Request, job_agent_session: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None) -> Response:
+    """Places for the Locations picker: Indian cities by state, Anywhere in India, Remote and abroad."""
+    require_user(job_agent_session)
+    from .locations import payload as locations_payload
+
+    return _cached_json(request, locations_payload())
 
 
 @app.get("/api/usage")
@@ -1602,6 +1665,12 @@ def run_agent(resume_path: str, config: AppConfig, trigger: str = "manual", user
         if artifact_uris:
             result["artifact_uris"] = artifact_uris
     if user_email:
+        if not result["jobs"] and agent.timings.get("search_health", "ok") != "ok":
+            # The job sites did not answer; point the user at their last leads
+            # instead of leaving them with an empty page.
+            previous = _previous_leads(user_email)
+            if previous:
+                result["previous_leads"] = previous
         run_id = record_run(user_email, result)
         result["run_id"] = run_id
         saved_profile = user_profile(user_email) or {}
@@ -1614,6 +1683,15 @@ def run_agent(resume_path: str, config: AppConfig, trigger: str = "manual", user
         metrics.run_completed(user_email, result, duration_s=time.monotonic() - started)
         return _client_run_payload(result, run_id)
     return result
+
+
+def _previous_leads(user_email: str) -> dict | None:
+    """The newest earlier run that has job leads: id, date and count."""
+    for run in latest_runs(user_email, limit=10):
+        count = int(run.get("job_count") or len((run.get("payload") or {}).get("jobs") or []))
+        if count:
+            return {"run_id": int(run["id"]), "generated_at": str(run.get("generated_at") or ""), "count": count}
+    return None
 
 
 def run_scheduled_user(user_email: str) -> dict:
@@ -2857,15 +2935,15 @@ def _escape_html(value: str) -> str:
 
 _AUTH_BRAND = r"""
     <section class="auth-brand">
-      <a class="brand" href="/login"><span class="brand-mark" aria-hidden="true">J</span><span>Job Hunting Agent</span></a>
+      <a class="brand" href="/login" aria-label="Job Hunting Agent"><span class="brand-mark">__BRAND_MARK__</span>__BRAND_NAME__</a>
       <div>
         <h1>__HEADLINE__</h1>
         <p>__LEDE__</p>
       </div>
       <ul class="auth-points">
-        <li><span class="mark" aria-hidden="true">A</span><span><b>ATS score you can act on</b>See exactly which fixes raise it, then download a validated ATS-ready resume.</span></li>
-        <li><span class="mark" aria-hidden="true">J</span><span><b>Fresh, matched job leads</b>LinkedIn, Naukri and partner job boards, ranked against your skills and experience.</span></li>
-        <li><span class="mark" aria-hidden="true">P</span><span><b>Practice for the real job</b>Job-specific mock tests, coding questions and interviews with daily and weekly reports.</span></li>
+        <li><span class="mark" aria-hidden="true">1</span><span><b>Resume score</b>The ATS score, and the fixes that raise it.</span></li>
+        <li><span class="mark" aria-hidden="true">2</span><span><b>Matched jobs</b>Openings from LinkedIn, Naukri and other boards that fit your skills and experience.</span></li>
+        <li><span class="mark" aria-hidden="true">3</span><span><b>Interview practice</b>Mock tests and interviews for the roles you apply to.</span></li>
       </ul>
     </section>
 """
@@ -2896,7 +2974,10 @@ _EMAIL_CHECK_JS = r"""
 def _auth_page(title: str, headline: str, lede: str, card: str, script: str) -> str:
     from .pages import ASSET_VERSION, head
 
-    brand = _AUTH_BRAND.replace("__HEADLINE__", headline).replace("__LEDE__", lede)
+    from .pages import BRAND_MARK, BRAND_NAME
+
+    brand = (_AUTH_BRAND.replace("__HEADLINE__", headline).replace("__LEDE__", lede)
+             .replace("__BRAND_MARK__", BRAND_MARK).replace("__BRAND_NAME__", BRAND_NAME))
     from .pages import language_picker
 
     return (
@@ -2909,21 +2990,21 @@ def _auth_page(title: str, headline: str, lede: str, card: str, script: str) -> 
 def _login_page() -> str:
     card = r"""
         <div class="btn-row" style="gap:18px"><span class="step on" id="step-1"><b>1</b>Email</span><span class="step" id="step-2"><b>2</b>Code</span></div>
-        <h2>Email OTP Sign In</h2>
-        <p class="muted">Enter your email and we will send a one-time sign-in code. No password needed.</p>
+        <h2>Sign in</h2>
+        <p class="muted">We'll email you a 6-digit code.</p>
         <form id="request-form" novalidate>
           <label class="field" for="email"><span class="field-label">Email <span class="req" aria-hidden="true">*</span></span><input id="email" name="email" type="email" autocomplete="email" maxlength="254" placeholder="name@example.com" pattern="^[^\s@]+@[^\s@]+\.[^\s@]{2,}$" required autofocus></label>
-          <button class="btn btn-primary" id="send-otp" type="submit">Send OTP</button>
+          <button class="btn btn-primary" id="send-otp" type="submit">Send code</button>
         </form>
         <form id="verify-form" class="hidden" method="post" action="/api/auth/verify">
           <input id="verify-email" name="email" type="hidden">
           <label class="field" for="otp">6-digit code<input id="otp" class="otp-input" name="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" required></label>
-          <button class="btn btn-primary" type="submit">Verify and Continue</button>
+          <button class="btn btn-primary" type="submit">Sign in</button>
           <button class="btn btn-quiet" id="change-email" type="button">Use a different email</button>
         </form>
         <p id="status" class="auth-status" role="status" aria-live="polite"></p>
         <hr class="divider" style="margin:4px 0">
-        <a href="/register">New user? Verify your email first</a>
+        <a href="/register">New here? Create an account</a>
         <a class="faint" href="/privacy">Privacy notice</a>
 """
     script = r"""
@@ -2938,7 +3019,7 @@ def _login_page() -> str:
       verifyForm.classList.toggle('hidden', !two);
       document.getElementById('step-1').classList.toggle('on', !two);
       document.getElementById('step-2').classList.toggle('on', two);
-      sendButton.textContent = two ? 'Send a new code' : 'Send OTP';
+      sendButton.textContent = two ? 'Send a new code' : 'Send code';
       sendButton.className = two ? 'btn' : 'btn btn-primary';
       if (two) document.getElementById('otp').focus();
     }
@@ -2967,21 +3048,22 @@ def _login_page() -> str:
     });
 """
     return _auth_page(
-        "Sign in", "Your whole job search in one place.",
-        "Sign in with an email OTP to access resume scoring, job discovery, recruiter draft templates, practice and daily run history.",
+        "Sign in", "Find jobs that fit your resume.",
+        "Score your resume, see matched openings and practise for the interview.",
         card, script,
     )
 
 
 def _register_page() -> str:
     card = r"""
-        <h2>New User Registration</h2>
+        <h2>Create your account</h2>
         <form id="register-form" novalidate>
-          <label class="field" for="email"><span class="field-label">Email <span class="req" aria-hidden="true">*</span></span><input id="email" name="email" type="email" autocomplete="email" maxlength="254" placeholder="name@example.com" pattern="^[^\s@]+@[^\s@]+\.[^\s@]{2,}$" required autofocus></label>
-          <button class="btn btn-primary" id="register-submit" type="submit">Send Verification Link</button>
+          <label class="field" for="full-name"><span class="field-label">Full name <span class="req" aria-hidden="true">*</span></span><input id="full-name" name="name" type="text" autocomplete="name" maxlength="80" placeholder="Your name" required autofocus></label>
+          <label class="field" for="email"><span class="field-label">Email <span class="req" aria-hidden="true">*</span></span><input id="email" name="email" type="email" autocomplete="email" maxlength="254" placeholder="name@example.com" pattern="^[^\s@]+@[^\s@]+\.[^\s@]{2,}$" required></label>
+          <button class="btn btn-primary" id="register-submit" type="submit">Send verification link</button>
         </form>
         <p id="status" class="auth-status" role="status" aria-live="polite"></p>
-        <a class="btn" href="/login">Back to Login</a>
+        <a class="btn btn-quiet" href="/login">Back to sign in</a>
 """
     script = r"""
     const form = document.getElementById('register-form');
@@ -2991,6 +3073,12 @@ def _register_page() -> str:
     emailInput.addEventListener('input', () => emailInput.setCustomValidity(''));
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
+      const nameInput = document.getElementById('full-name');
+      if (!nameInput.value.trim()) {
+        setStatus('Enter your full name.', 'bad');
+        nameInput.focus();
+        return;
+      }
       if (!validateEmailField(emailInput)) {
         setStatus('Enter a valid email address like name@example.com.', 'bad');
         return;
@@ -3011,10 +3099,50 @@ def _register_page() -> str:
     });
 """
     return _auth_page(
-        "Verify your email", "Verify once, sign in with a code after.",
-        "Verify your email once, then sign in any time with a one-time code.",
+        "Create account", "Find jobs that fit your resume.",
+        "Confirm your email once. After that, you sign in with a code.",
         card, script,
     )
+
+
+# The two practice studios keep their own layout; only their colours move to the Kairoz teal palette.
+_STUDIO_COLOURS = (
+    ("url('/static/job-search-hero.png')", "#071a1a"),
+    ("rgba(37,99,235,", "rgba(0,128,128,"), ("rgba(96,165,250,", "rgba(77,182,172,"),
+    ("rgba(5, 14, 29,", "rgba(4, 22, 22,"), ("rgba(9, 22, 41,", "rgba(7, 28, 28,"),
+    ("rgba(5,14,29,", "rgba(4,22,22,"), ("rgba(9,22,41,", "rgba(7,28,28,"),
+    ("rgba(6,16,31,", "rgba(6,24,24,"), ("rgba(13, 25, 43,", "rgba(10, 34, 34,"), ("rgba(13,25,43,", "rgba(10,34,34,"),
+    ("rgba(17, 31, 52,", "rgba(12, 40, 40,"), ("rgba(15, 29, 49,", "rgba(11, 38, 38,"),
+    ("rgba(15,23,42,", "rgba(8,30,30,"), ("rgba(2,6,23,", "rgba(2,16,16,"), ("rgba(148,163,184,", "rgba(143,184,182,"),
+    ("#2563eb", "#008080"), ("#1d4ed8", "#006666"), ("#175cd3", "#008080"), ("#1264d8", "#007a7a"),
+    ("#0d8ce3", "#0a6d6b"), ("#0c4a6e", "#063f3e"), ("#38bdf8", "#4db6ac"), ("#60a5fa", "#5fc4bb"),
+    ("#93c5fd", "#9ad8d2"), ("#bfdbfe", "#bfe6e2"), ("#dbeafe", "#dcf1ef"), ("#eaf2ff", "#e8f5f4"),
+    ("#9ee7ff", "#a8ece4"), ("#0b1424", "#08201f"), ("#050b16", "#041312"), ("#0f172a", "#0a2423"),
+    ("#111827", "#0d2625"), ("#1e293b", "#173634"), ("#1f2937", "#18302f"), ("#334155", "#2a4846"),
+    ("#020617", "#021010"), ("#142033", "#0f2726"), ("#29405f", "#2b4a48"), ("#8ca0bd", "#93b3b1"),
+    ("#152238", "#0f2726"), ("#eef6ff", "#eef7f6"), ("#cbd5e1", "#c7dbd9"), ("#e2e8f0", "#e0eceb"),
+    ("Inter, ui-sans-serif", '"IBM Plex Sans", ui-sans-serif'),
+)
+
+
+def _studio_palette(page: str) -> str:
+    from .pages import BRAND_MARK
+
+    # The studios are dark rooms (camera, timer, questions); the shared stylesheet
+    # they load for the top bar must use its dark tokens there.
+    page = page.replace('<html lang="en">', '<html lang="en" data-theme="dark">', 1)
+    head, sep, rest = page.partition("</style>")
+    for old, new in _STUDIO_COLOURS:
+        head = head.replace(old, new)
+    from .pages import ASSET_VERSION
+
+    page = head + sep + f'\n  <link rel="stylesheet" href="/static/ui/studio.css?v={ASSET_VERSION}">' + rest
+    page = page.replace('<span class="brand-mark">JH</span><span>Mock Interview Agent · Virtual Interview Studio</span>',
+                        f'<span class="brand-mark">{BRAND_MARK}</span><span>Mock interview</span>')
+    page = page.replace('<span class="brand-mark">MT</span><span>Mock Test · Job-Specific Assessment</span>',
+                        f'<span class="brand-mark">{BRAND_MARK}</span><span>Mock test</span>')
+    return page.replace(".brand-mark { width:30px; height:30px; border-radius:50%; display:grid; place-items:center; background:#006666; color:#fff;",
+                        ".brand-mark { width:30px; height:30px; display:grid; place-items:center; color:#5fc4bb;")
 
 
 def _mock_interview_page(user_email: str) -> str:
@@ -3026,7 +3154,7 @@ def _mock_interview_page(user_email: str) -> str:
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Virtual Mock Interview - Job Hunting Agent</title>
-  <link rel="stylesheet" href="/static/ui/assessment_proctor.css?v=20261207">
+  <link rel="stylesheet" href="/static/ui/assessment_proctor.css?v=20261228">
   <style>
     :root {{ font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; --ink:#142033; --muted:#8ca0bd; --blue:#2563eb; --line:#29405f; --green:#22c55e; --gold:#f59e0b; --panel:rgba(13, 25, 43, .92); --panel2:rgba(17, 31, 52, .96); }}
     * {{ box-sizing: border-box; }}
@@ -3881,7 +4009,7 @@ def _mock_test_page(user_email: str) -> str:
     from .pages import practice_nav
 
     page = _MOCK_TEST_PAGE.replace("__PRACTICE_NAV__", practice_nav("mock-test", user_email))
-    return page.replace("__USER_EMAIL__", _escape_html(user_email))
+    return _studio_palette(page.replace("__USER_EMAIL__", _escape_html(user_email)))
 
 
 _MOCK_TEST_PAGE = r"""<!doctype html>
@@ -3890,7 +4018,7 @@ _MOCK_TEST_PAGE = r"""<!doctype html>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mock Test - Job Hunting Agent</title>
-  <link rel="stylesheet" href="/static/ui/assessment_proctor.css?v=20261207">
+  <link rel="stylesheet" href="/static/ui/assessment_proctor.css?v=20261228">
   <style>
     :root { font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; --blue:#2563eb; --green:#22c55e; --red:#ef4444; --amber:#f59e0b; --line:rgba(148,163,184,.3); --panel:rgba(13,25,43,.92); --muted:#9fb1cc; }
     * { box-sizing: border-box; }
@@ -4575,8 +4703,8 @@ def _page(user_email: str, profile: dict) -> str:
       <div class="ring" id="overview-ring" role="img" aria-label="No ATS score yet"><span>–<small>No score yet</small></span></div>
       <div>
         <h2 id="overview-greeting">Welcome</h2>
-        <p class="lede" id="overview-lede">Upload your resume to get an ATS score, matched job leads, a tailored resume for every lead and recruiter-ready drafts.</p>
-        <div class="btn-row"><a class="btn btn-primary" id="overview-primary" href="#run">Upload resume and run</a><a class="btn hidden" id="overview-secondary" href="#jobs">View job leads</a></div>
+        <p class="lede" id="overview-lede">Upload your resume to see your ATS score and matched jobs.</p>
+        <div class="btn-row"><a class="btn btn-primary" id="overview-primary" href="#run">Upload resume</a><a class="btn hidden" id="overview-secondary" href="#jobs">View job leads</a></div>
       </div>
     </div>
     <div class="stat-strip" aria-label="Latest run">
@@ -4591,94 +4719,87 @@ def _page(user_email: str, profile: dict) -> str:
     </div>
     <div class="split">
       <section class="panel" aria-labelledby="sources-title">
-        <div class="panel-head"><h3 id="sources-title">Job sources</h3></div>
-        <div style="display:flex;gap:20px;align-items:center;flex-wrap:wrap">
-          <p class="stat-value" title="__SOURCE_NAMES__" style="display:flex;align-items:baseline;gap:10px;font-size:20px"><strong>__SOURCE_COUNT__</strong><span>Job sources active</span></p>
-          <div class="chips" aria-label="Job sources">
-            <span class="chip"><span aria-hidden="true">in</span>&nbsp;LinkedIn</span>
-            <span class="chip"><span aria-hidden="true">N</span>&nbsp;Naukri</span>
-            <span class="chip" title="__OTHER_SOURCE_NAMES__"><span aria-hidden="true">+</span> __OTHER_SOURCE_COUNT__ more job boards</span>
-          </div>
-        </div>
-        <p class="faint" style="margin-top:12px">__SOURCE_NAMES__</p>
+        <div class="panel-head"><h3 id="sources-title">Job sources</h3><span class="badge" id="source-count"><strong>__SOURCE_COUNT__</strong>&nbsp;active</span></div>
+        <div class="chips" aria-label="Job sources">__SOURCE_CHIPS__</div>
       </section>
       <section class="panel" aria-labelledby="auto-title"><div class="panel-head"><h3 id="auto-title">Daily automation</h3><a class="btn btn-sm btn-quiet" href="#run">Change</a></div><div id="overview-schedule"></div></section>
     </div>
   </section>
 
   <section data-view="run" hidden aria-label="Run and profile">
-    <div class="view-head"><div><h2>Run the agent</h2><p>Your resume and search settings. Run once now, or schedule a daily run that finds fresh leads and drafts automatically.</p></div></div>
+    <div class="view-head"><div><h2>Run &amp; profile</h2><p>Run once now, or schedule a daily run.</p></div></div>
     <div class="split-run">
       <form id="agent-form" class="panel" novalidate data-has-resume="__HAS_RESUME__">
-        <p class="faint" style="margin-bottom:16px" data-i18n="required-note">Fields marked <span class="req">*</span> are required.</p>
+        <p class="faint form-note" data-i18n="required-note"><span class="req">*</span> Required</p>
         <fieldset>
           <legend>Resume <span class="req" aria-hidden="true">*</span></legend>
           <label class="dropzone" for="resume">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 15v4a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4"/></svg>
-            <strong id="dropzone-title">Drop your resume here or choose a file</strong>
-            <span class="faint" id="dropzone-hint">PDF, DOCX, TXT or Markdown</span>
+            <strong id="dropzone-title">Upload your resume</strong>
+            <span class="faint" id="dropzone-hint">PDF, DOCX or TXT, up to 10 MB</span>
             <input id="resume" name="resume" type="file" accept=".pdf,.docx,.txt,.md" aria-describedby="saved-resume">
           </label>
           <p class="muted" id="saved-resume">__RESUME_STATUS__</p>
           <div class="fill-choice" id="fill-choice" hidden>
-            <p class="fill-choice-title">How do you want to fill in your details?</p>
-            <div class="fill-options" role="group" aria-label="How to fill in your details">
-              <button type="button" class="fill-option" id="fill-auto" aria-pressed="false"><strong>Fill from my resume</strong><span>We read your name, phone, email and skills from this file. You can edit them after.</span></button>
-              <button type="button" class="fill-option" id="fill-manual" aria-pressed="false"><strong>Enter details myself</strong><span>Type your name, phone, email and skills in the form below.</span></button>
+            <div class="fill-options" role="group" aria-label="Fill in your details">
+              <button type="button" class="fill-option" id="fill-auto" aria-pressed="false"><strong>Fill from resume</strong><span>Name, contact, skills, roles, experience and profile links</span></button>
+              <button type="button" class="fill-option" id="fill-manual" aria-pressed="false"><strong>I'll type them</strong><span>Keep the form as it is</span></button>
             </div>
             <p class="fill-status" id="fill-status" role="status" aria-live="polite"></p>
           </div>
         </fieldset>
         <fieldset>
-          <legend>Candidate</legend>
+          <legend>Your details</legend>
           <div class="grid-2">
-            <label class="field" for="name"><span class="field-label">Name <span class="req" aria-hidden="true">*</span></span><input id="name" name="name" autocomplete="name" required data-label="Name" value="__NAME__"></label>
+            <label class="field" for="name"><span class="field-label">Full name <span class="req" aria-hidden="true">*</span></span><input id="name" name="name" autocomplete="name" required data-label="Full name" value="__NAME__"></label>
             <label class="field" for="phone"><span class="field-label">Phone <span class="req" aria-hidden="true">*</span></span><input id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" required data-label="Phone" placeholder="+91 98765 43210" value="__PHONE__"></label>
           </div>
-          <label class="field" for="email"><span class="field-label">Email <span class="req" aria-hidden="true">*</span></span> <span class="field-hint">Shown on your resume and recruiter emails</span><input id="email" name="email" type="email" autocomplete="email" maxlength="254" required data-label="Email" value="__PROFILE_EMAIL__"></label>
+          <label class="field" for="email"><span class="field-label">Email <span class="req" aria-hidden="true">*</span></span><input id="email" name="email" type="email" autocomplete="email" maxlength="254" required data-label="Email" value="__PROFILE_EMAIL__"></label>
           <div class="grid-2">
-            <label class="field" for="linkedin_profile_url">LinkedIn profile URL <span class="field-hint">Optional</span><input id="linkedin_profile_url" name="linkedin_profile_url" type="text" inputmode="url" autocomplete="url" placeholder="https://www.linkedin.com/in/your-name" value="__LINKEDIN_PROFILE_URL__"></label>
-            <label class="field" for="naukri_profile_url">Naukri profile URL <span class="field-hint">Optional</span><input id="naukri_profile_url" name="naukri_profile_url" type="text" inputmode="url" autocomplete="url" placeholder="https://www.naukri.com/mnjuser/profile" value="__NAUKRI_PROFILE_URL__"></label>
+            <label class="field" for="linkedin_profile_url"><span class="field-label">LinkedIn profile</span> <span class="field-hint">Optional</span><input id="linkedin_profile_url" name="linkedin_profile_url" type="text" inputmode="url" autocomplete="url" placeholder="https://www.linkedin.com/in/your-name" value="__LINKEDIN_PROFILE_URL__"></label>
+            <label class="field" for="naukri_profile_url"><span class="field-label">Naukri profile</span> <span class="field-hint">Optional</span><input id="naukri_profile_url" name="naukri_profile_url" type="text" inputmode="url" autocomplete="url" placeholder="https://www.naukri.com/mnjuser/profile" value="__NAUKRI_PROFILE_URL__"></label>
           </div>
-          <p class="faint">These links are added to your recruiter email drafts so recruiters can view your profiles. Your LinkedIn link is also used on the ATS resume if your uploaded resume has no contact details. They are not used to sign in to or search LinkedIn or Naukri; jobs are found from your target roles, skills, locations and experience.</p>
         </fieldset>
         <fieldset>
-          <legend>Search</legend>
-          <div class="field role-field" id="role-field">
-            <label for="role-input"><span class="field-label">Target roles <span class="req" aria-hidden="true">*</span></span> <span class="field-hint">Choose from the list or type a role and press Enter</span></label>
-            <div class="role-picker" id="role-picker">
-              <ul class="role-chips" id="role-chips" aria-label="Selected target roles"></ul>
+          <legend>Job search</legend>
+          <div class="field combo-field" id="role-field">
+            <label for="role-input"><span class="field-label">Target roles <span class="req" aria-hidden="true">*</span></span> <span class="field-hint">Up to 8</span></label>
+            <div class="combo-picker" id="role-picker">
+              <ul class="combo-chips" id="role-chips" aria-label="Selected target roles"></ul>
               <input id="role-input" type="text" role="combobox" aria-expanded="false" aria-controls="role-list" aria-autocomplete="list" autocomplete="off" spellcheck="false" maxlength="80" placeholder="Search roles, for example Data Analyst">
-              <button type="button" class="role-toggle" id="role-toggle" aria-label="Show role suggestions" tabindex="-1"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+              <button type="button" class="combo-toggle" aria-label="Show role suggestions" tabindex="-1"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
             </div>
-            <ul class="role-list" id="role-list" role="listbox" aria-label="Role suggestions" hidden></ul>
+            <ul class="combo-list" id="role-list" role="listbox" aria-label="Role suggestions" hidden></ul>
             <textarea id="target_roles" name="target_roles" rows="2" required data-label="Target roles" hidden>__TARGET_ROLES__</textarea>
           </div>
-          <div class="grid-2">
-            <label class="field" for="locations"><span class="field-label">Locations <span class="req" aria-hidden="true">*</span></span><textarea id="locations" name="locations" rows="2" required data-label="Locations">__LOCATIONS__</textarea></label>
-            <label class="field" for="skills"><span class="field-label">Skills <span class="req" aria-hidden="true">*</span></span><textarea id="skills" name="skills" rows="2" required data-label="Skills">__SKILLS__</textarea></label>
+          <div class="field combo-field" id="location-field">
+            <label for="location-input"><span class="field-label">Locations <span class="req" aria-hidden="true">*</span></span> <span class="field-hint">Cities, states, Anywhere in India, Remote or abroad</span></label>
+            <div class="combo-picker" id="location-picker">
+              <ul class="combo-chips" id="location-chips" aria-label="Selected locations"></ul>
+              <input id="location-input" type="text" role="combobox" aria-expanded="false" aria-controls="location-list" aria-autocomplete="list" autocomplete="off" spellcheck="false" maxlength="80" placeholder="Search a city, state or country">
+              <button type="button" class="combo-toggle" aria-label="Show location suggestions" tabindex="-1"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+            </div>
+            <ul class="combo-list" id="location-list" role="listbox" aria-label="Location suggestions" hidden></ul>
+            <textarea id="locations" name="locations" rows="2" required data-label="Locations" hidden>__LOCATIONS__</textarea>
           </div>
+          <label class="field" for="skills"><span class="field-label">Skills <span class="req" aria-hidden="true">*</span></span> <span class="field-hint">Comma separated</span><textarea id="skills" name="skills" rows="2" required data-label="Skills">__SKILLS__</textarea></label>
           <div class="grid-3">
-            <label class="field" for="experience_years"><span class="field-label">Experience (years) <span class="req" aria-hidden="true">*</span></span><input id="experience_years" name="experience_years" type="number" min="0" max="50" step="0.5" inputmode="decimal" required data-label="Experience (years)" value="__EXPERIENCE_YEARS__"></label>
-            <label class="field" for="max_jobs_per_portal"><span class="field-label">Max jobs per source <span class="req" aria-hidden="true">*</span></span><input id="max_jobs_per_portal" name="max_jobs_per_portal" type="number" min="1" max="50" required data-label="Max jobs per source" value="__MAX_JOBS__"></label>
+            <label class="field" for="experience_years"><span class="field-label">Experience (years) <span class="req" aria-hidden="true">*</span></span> <span class="field-hint">0 for freshers</span><input id="experience_years" name="experience_years" type="number" min="0" max="50" step="0.5" inputmode="decimal" required data-label="Experience (years)" value="__EXPERIENCE_YEARS__"></label>
+            <label class="field" for="max_jobs_per_portal"><span class="field-label">Jobs per source <span class="req" aria-hidden="true">*</span></span><input id="max_jobs_per_portal" name="max_jobs_per_portal" type="number" min="1" max="50" required data-label="Jobs per source" value="__MAX_JOBS__"></label>
             <label class="field" for="application_mode"><span class="field-label">Application mode <span class="req" aria-hidden="true">*</span></span><select id="application_mode" name="application_mode" required data-label="Application mode">__APPLICATION_OPTIONS__</select></label>
           </div>
-          <p class="faint">Enter 0 if you are a fresher. Experience sets portal filters; it never adds experience to your ATS report or resume.</p>
-          <label class="field" for="job_description">Job description <span class="field-hint">Optional. Paste one to check keywords, required skills and screening risks.</span><textarea id="job_description" name="job_description" rows="6" placeholder="Paste the target job description">__JOB_DESCRIPTION__</textarea></label>
+          <label class="field" for="job_description"><span class="field-label">Job description</span> <span class="field-hint">Optional. Paste a posting to check your resume against it.</span><textarea id="job_description" name="job_description" rows="5" placeholder="Paste a job description">__JOB_DESCRIPTION__</textarea></label>
         </fieldset>
         <fieldset>
-          <legend>Daily automation</legend>
-          <div class="grid-2">
-            <label class="field" for="daily_at"><span class="field-label">Daily time (IST) <span class="req" aria-hidden="true">*</span></span> <span class="field-hint">Needed for Schedule Daily Run</span><input id="daily_at" name="daily_at" type="time" data-label="Daily time" value="__DAILY_AT__"></label>
-            <p class="faint" style="align-self:end">Schedule Daily Run saves this resume and runs the agent every day at this time in India Standard Time (IST, Asia/Kolkata).</p>
-          </div>
+          <legend>Daily run</legend>
+          <label class="field field-narrow" for="daily_at"><span class="field-label">Time (IST) <span class="req" aria-hidden="true">*</span></span> <span class="field-hint">Needed only to schedule</span><input id="daily_at" name="daily_at" type="time" data-label="Daily time" value="__DAILY_AT__"></label>
           <input id="daily_timezone" name="daily_timezone" type="hidden" value="Asia/Kolkata">
         </fieldset>
-        <label class="check"><input type="checkbox" id="consent" name="consent" value="true" data-label="Privacy notice consent" __CONSENT_CHECKED__> <span data-i18n="consent">I agree to the <a href="/privacy">privacy notice</a>. My resume is used only to score it, find jobs, tailor resumes and prepare drafts. Recruiter emails are sent only after I approve each one.</span> <span class="req" aria-hidden="true">*</span></label>
+        <label class="check"><input type="checkbox" id="consent" name="consent" value="true" data-label="Privacy notice consent" __CONSENT_CHECKED__> <span data-i18n="consent">I agree to the <a href="/privacy">privacy notice</a>. Recruiter emails are sent only after I approve each one.</span> <span class="req" aria-hidden="true">*</span></label>
         <div class="form-actions">
           <button class="btn btn-primary" id="run-submit" type="submit">Run agent</button>
-          <button class="btn" id="schedule-run" type="button">Schedule Daily Run</button>
-          <button class="btn btn-quiet" id="stop-scheduler" type="button">Stop Daily Run</button>
+          <button class="btn" id="schedule-run" type="button">Schedule daily run</button>
+          <button class="btn btn-quiet" id="stop-scheduler" type="button">Stop daily run</button>
         </div>
       </form>
       <div class="sticky-col">
@@ -4691,13 +4812,12 @@ def _page(user_email: str, profile: dict) -> str:
           <div class="panel-head"><h3 id="scheduler-title">Daily automation</h3><span class="badge" id="scheduler-pill">Off</span></div>
           <div id="scheduler-status"></div>
         </section>
-        <section class="notice"><span>Nothing is sent without you. In Email mode each recruiter email waits in Approvals: review, edit, approve, and you still have a short undo window. Daily limits stop accidental mass emails.</span></section>
       </div>
     </div>
   </section>
 
   <section data-view="jobs" hidden aria-label="Job leads">
-    <div class="view-head"><div><h2>Job leads</h2><p>Individual postings matched by role, skills and location. Experience is checked when a posting states it; otherwise it is marked unverified for your review.</p></div>
+    <div class="view-head"><div><h2>Job leads</h2><p>Matched by role, skills, location and experience.</p></div>
       <div class="segmented" id="layout-toggle" role="group" aria-label="Layout"><button type="button" data-layout="list" aria-pressed="true">List</button><button type="button" data-layout="table" aria-pressed="false">Table</button></div></div>
     <div class="toolbar panel" style="padding:14px 16px">
       <label class="search">Search<input id="filter-text" type="search" placeholder="Title, company, skill or location"></label>
@@ -4713,9 +4833,9 @@ def _page(user_email: str, profile: dict) -> str:
   </section>
 
   <section data-view="resume" hidden aria-label="Resume and ATS">
-    <div class="view-head"><div><h2>Resume &amp; ATS</h2><p>How applicant tracking systems read your resume, what to fix first, and the validated ATS-ready resume to download.</p></div></div>
+    <div class="view-head"><div><h2>Resume &amp; ATS</h2><p>Your ATS score, what to fix first, and an ATS-ready resume to download.</p></div></div>
     <div id="resume-body" style="display:grid;gap:22px"></div>
-    <section class="panel" aria-labelledby="draft-title"><h3 id="draft-title" style="margin-bottom:12px">Reusable Draft Message</h3><div id="draft-host"></div></section>
+    <section class="panel" aria-labelledby="draft-title"><h3 id="draft-title" style="margin-bottom:12px">Reusable draft message</h3><div id="draft-host"></div></section>
   </section>
 
   <section data-view="approvals" hidden aria-label="Approvals">
@@ -4723,6 +4843,15 @@ def _page(user_email: str, profile: dict) -> str:
     <div id="approvals-list" style="display:grid;gap:16px" aria-live="polite"></div>
   </section>
 
+  <dialog class="modal" id="name-dialog" aria-labelledby="name-title">
+    <form method="dialog" id="name-form">
+      <h2 id="name-title">Your name</h2>
+      <p class="muted" id="name-intro">Shown on your dashboard. It stays the same whichever resume you upload.</p>
+      <label class="field" for="account-name"><span class="field-label">Full name</span><input id="account-name" name="account_name" autocomplete="name" maxlength="80" required></label>
+      <p class="fill-status warn" id="name-error" role="alert"></p>
+      <div class="btn-row" style="justify-content:flex-end;margin-top:14px"><button class="btn btn-quiet" id="name-later" value="later" type="button">Not now</button><button class="btn btn-primary" id="name-save" type="submit">Save</button></div>
+    </form>
+  </dialog>
   <dialog class="modal" id="missing-dialog" aria-labelledby="missing-title" aria-describedby="missing-intro">
     <h2 id="missing-title">Fill in the required details</h2>
     <p class="muted" id="missing-intro">The agent can run once these are complete:</p>
@@ -4739,6 +4868,7 @@ def _page(user_email: str, profile: dict) -> str:
         "__NAME__": profile.get("name", ""),
         "__PHONE__": profile.get("phone", ""),
         "__SOURCE_COUNT__": str(len(sources)),
+        "__SOURCE_CHIPS__": "".join(f'<span class="chip">{html_escape(name)}</span>' for name in sources),
         "__SOURCE_NAMES__": "Searching: " + ", ".join(sources),
         "__OTHER_SOURCE_COUNT__": str(len(other_sources)),
         "__OTHER_SOURCE_NAMES__": ", ".join(other_sources),
@@ -4749,13 +4879,13 @@ def _page(user_email: str, profile: dict) -> str:
         "__SKILLS__": profile.get("skills", ""),
         "__EXPERIENCE_YEARS__": str(profile.get("experience_years", 0)),
         "__JOB_DESCRIPTION__": profile.get("job_description", ""),
-        "__MAX_JOBS__": str(profile.get("max_jobs_per_portal", 10)),
+        "__MAX_JOBS__": str(profile.get("max_jobs_per_portal") or 20),
         "__DAILY_AT__": profile.get("daily_at", ""),
         "__HAS_RESUME__": "true" if profile.get("resume_name") else "false",
         "__RESUME_STATUS__": (
-            f"Saved resume: {profile['resume_name']}. Choose a file only to replace it."
+            f"Saved resume: {profile['resume_name']}. Upload a file only to replace it."
             if profile.get("resume_name")
-            else "No resume saved yet. Upload one for your first run."
+            else "No resume saved yet."
         ),
         "__APPLICATION_OPTIONS__": (
             '<option value="draft">Draft only</option><option value="email" selected>Email recruiters after my approval</option>'
@@ -4765,7 +4895,7 @@ def _page(user_email: str, profile: dict) -> str:
         "__CONSENT_CHECKED__": "checked" if privacy.has_consent(user_email) else "required",
     }
     for token, value in replacements.items():
-        body = body.replace(token, value if token in {"__APPLICATION_OPTIONS__", "__CONSENT_CHECKED__"} else _escape_html(value))
+        body = body.replace(token, value if token in {"__APPLICATION_OPTIONS__", "__CONSENT_CHECKED__", "__SOURCE_CHIPS__"} else _escape_html(value))
     actions = '<a class="btn btn-sm btn-primary" href="#run">Run agent</a>'
     return app_shell(
         "Overview", user_email, body, active="", scripts=("/static/ui/profile_form.js", "/static/ui/dashboard.js"),

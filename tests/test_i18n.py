@@ -89,4 +89,4 @@ def test_required_fields_are_marked_and_optional_ones_are_not():
     for field in ("linkedin_profile_url", "naukri_profile_url", "job_description"):
         tag = re.search(rf'<(?:input|textarea) id="{field}"[^>]*>', page).group(0)
         assert "required" not in tag, field
-    assert 'id="missing-dialog"' in page and "Fields marked" in page
+    assert 'id="missing-dialog"' in page and 'data-i18n="required-note"' in page
