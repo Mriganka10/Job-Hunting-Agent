@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import json
 import os
 import sqlite3
@@ -347,6 +348,9 @@ def init_db() -> None:
         _ensure_column(conn, "email_verifications", "verified_at", "TEXT")
         _ensure_column(conn, "email_verifications", "last_checked_at", "TEXT")
         _ensure_column(conn, "email_verifications", "detail", "TEXT NOT NULL DEFAULT ''")
+        # The name the person registered with; shown in the greeting.
+        _ensure_column(conn, "users", "display_name", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "email_verifications", "display_name", "TEXT NOT NULL DEFAULT ''")
         # Job-specific mock interviews (added later; existing rows default to general practice).
         _ensure_column(conn, "mock_interview_records", "job_id", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "mock_interview_records", "job_title", "TEXT NOT NULL DEFAULT ''")
@@ -601,7 +605,46 @@ def ensure_user(email: str) -> None:
         if row:
             _execute(conn, "UPDATE users SET last_login_at = ? WHERE email = ?", (now, normalized))
             return
-        _execute(conn, "INSERT INTO users (email, created_at, last_login_at) VALUES (?, ?, ?)", (normalized, now, now))
+        pending = _fetchone(conn, "SELECT display_name FROM email_verifications WHERE email = ?", (normalized,))
+        name = str((pending or {}).get("display_name") or "")
+        _execute(conn, "INSERT INTO users (email, created_at, last_login_at, display_name) VALUES (?, ?, ?, ?)",
+                 (normalized, now, now, name))
+
+
+def clean_display_name(value: str) -> str:
+    """A person's name as typed, trimmed: letters, spaces, dots, apostrophes and hyphens."""
+    text = " ".join(str(value or "").split())[:80]
+    return text if re.fullmatch(r"[^\W\d_](?:[^\W\d_]|[ .'’-])*", text) else ""
+
+
+def account_name(email: str) -> str:
+    normalized = normalize_email(email)
+    with connection() as conn:
+        row = _fetchone(conn, "SELECT display_name FROM users WHERE email = ?", (normalized,))
+        if row and row.get("display_name"):
+            return str(row["display_name"])
+        pending = _fetchone(conn, "SELECT display_name FROM email_verifications WHERE email = ?", (normalized,))
+    return str((pending or {}).get("display_name") or "")
+
+
+def set_account_name(email: str, name: str) -> str:
+    """Save the account's display name (users row, or the pending registration)."""
+    normalized = normalize_email(email)
+    cleaned = clean_display_name(name)
+    if not cleaned:
+        raise ValueError("Enter your name using letters only.")
+    with connection() as conn:
+        row = _fetchone(conn, "SELECT id FROM users WHERE email = ?", (normalized,))
+        if row:
+            _execute(conn, "UPDATE users SET display_name = ? WHERE email = ?", (cleaned, normalized))
+        pending = _fetchone(conn, "SELECT id FROM email_verifications WHERE email = ?", (normalized,))
+        if pending:
+            _execute(conn, "UPDATE email_verifications SET display_name = ? WHERE email = ?", (cleaned, normalized))
+        elif not row:
+            now = _serialize_time(utcnow())
+            _execute(conn, "INSERT INTO email_verifications (email, status, provider, requested_at, display_name) VALUES (?, ?, ?, ?, ?)",
+                     (normalized, "pending", "local", now, cleaned))
+    return cleaned
 
 
 def save_otp(email: str, code_hash: str, expires_at: datetime) -> None:

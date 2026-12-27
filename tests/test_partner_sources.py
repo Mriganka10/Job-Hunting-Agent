@@ -125,7 +125,7 @@ def test_jooble_posts_query_and_caches(monkeypatch):
     calls_after_first = len(bodies)
     JoobleAdapter().search(INTENT, CONFIG, CandidateProfile())
     assert len(bodies) == calls_after_first  # second identical run served from cache
-    assert bodies[0][0] == "https://jooble.org/api/jkey" and bodies[0][1]["location"] == "Kolkata, India"
+    assert bodies[0][0] == "https://jooble.org/api/jkey" and bodies[0][1]["location"] == "Kolkata, West Bengal, India"
     assert first[0].salary_currency == "INR" and first[0].source_metadata["original_source"] == "naukri.com"
 
 

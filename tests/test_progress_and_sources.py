@@ -161,3 +161,24 @@ def test_portal_search_links_for_portals_without_api():
     assert any("foundit.in/srp/results?query=Data+Engineer" in url and "experienceRanges=3~3" in url for url in by_portal["foundit"])
     assert "https://www.workindia.in/jobs-in-bengaluru/" in by_portal["workindia"]
     assert any("q=Data+Engineer+remote&l=India" in url for url in by_portal["indeed"])
+
+
+def test_jsearch_searches_the_chosen_country_abroad(monkeypatch):
+    monkeypatch.setenv("JOB_AGENT_JSEARCH_API_KEY", "key")
+    monkeypatch.setenv("JOB_AGENT_JSEARCH_QUERIES_PER_RUN", "1")
+    calls = []
+    from job_hunting_agent import http_client
+
+    monkeypatch.setattr(http_client, "get", lambda url, **kwargs: calls.append(url) or _Response(JSEARCH_PAYLOAD))
+    http_client._json_cache.clear()
+    intent = SearchIntent(roles=("Data Engineer",), locations=("Austin (United States)",), skills=("Spark",), experience_years=3.0)
+    leads = JSearchAdapter().search(intent, SearchConfig(freshness_days=7), CandidateProfile())
+    assert "country=us" in calls[0] and "jobs+in+Austin%2C+United+States" in calls[0]
+    assert [lead.company for lead in leads] == ["Delta"]  # only the US job for a US search
+
+
+def test_naukri_is_skipped_for_places_abroad():
+    from job_hunting_agent.portals import NaukriAdapter
+
+    intent = SearchIntent(roles=("Data Engineer",), locations=("London (United Kingdom)",), skills=(), experience_years=1.0)
+    assert NaukriAdapter().search(intent, SearchConfig(), CandidateProfile()) == []

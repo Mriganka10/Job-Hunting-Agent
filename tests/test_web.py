@@ -160,9 +160,9 @@ def test_login_page_contains_email_otp_flow() -> None:
     response = client.get("/login")
 
     assert response.status_code == 200
-    assert "Email OTP Sign In" in response.text
+    assert "<h2>Sign in</h2>" in response.text
     assert "/api/auth/request-otp" in response.text
-    assert "New user? Verify your email first" in response.text
+    assert "New here? Create an account" in response.text
     assert "/register" in response.text
     assert 'maxlength="254"' in response.text
     assert "name@example.com" in response.text
@@ -176,10 +176,11 @@ def test_register_page_contains_new_user_verification_flow() -> None:
     response = client.get("/register")
 
     assert response.status_code == 200
-    assert "New User Registration" in response.text
-    assert "Send Verification Link" in response.text
+    assert "Create your account" in response.text
+    assert "Send verification link" in response.text
     assert "/api/auth/register-email" in response.text
-    assert "Back to Login" in response.text
+    assert "Back to sign in" in response.text
+    assert 'id="full-name"' in response.text
     assert 'maxlength="254"' in response.text
     assert "function validEmail" in response.text
 
@@ -310,7 +311,7 @@ def test_home_page_contains_resume_and_profile_inputs() -> None:
     assert 'name="naukri_profile_url"' in response.text
     assert 'name="experience_years"' in response.text
     assert "responsePayload(response)" in response.text
-    assert "Schedule Daily Run" in response.text
+    assert "Schedule daily run" in response.text
     assert "scheduler-status" in response.text
     assert "activeResult" in response.text
     assert "function resultKey" in response.text
@@ -333,12 +334,12 @@ def test_home_page_contains_resume_and_profile_inputs() -> None:
     assert "activePayload.job_page.next_cursor" in response.text
     assert "visibleJobCount" not in response.text
     assert "/mock-interview" in response.text
-    assert "Reusable Draft Message" in response.text
+    assert "Reusable draft message" in response.text
     assert "[Company Name]" in response.text
     assert "copy-draft" in response.text
     assert 'name="daily_timezone"' in response.text
     assert 'value="Asia/Kolkata"' in response.text
-    assert "Daily time (IST)" in response.text
+    assert "Time (IST)" in response.text
     assert "timezoneInput.value = SCHEDULE_TIMEZONE" in response.text
     assert "Application and Email Audit" not in response.text
     assert "https://www.linkedin.com/in/mriganka-das-b2ba3186/" not in response.text
@@ -394,8 +395,8 @@ def test_mock_interview_page_and_api_are_personalized() -> None:
 
     page = client.get("/mock-interview")
     assert page.status_code == 200
-    assert "Mock Interview Agent" in page.text
-    assert "Virtual Interview Studio" in page.text
+    assert '<span>Mock interview</span>' in page.text
+    assert "#008080" in page.text and "#2563eb" not in page.text
     assert "Check Camera &amp; Microphone" in page.text
     assert "Recheck Devices" in page.text
     assert "Camera On" not in page.text
@@ -974,7 +975,7 @@ def test_register_page_shows_only_email_send_link_and_back_to_login() -> None:
     client = TestClient(app)
     page = client.get("/register").text
     card = page.split('<div class="auth-card">', 1)[1].split("</section>", 1)[0]
-    assert 'id="email"' in card and "Send Verification Link" in card and "Back to Login" in card
+    assert 'id="email"' in card and 'id="full-name"' in card and "Send verification link" in card and "Back to sign in" in card
     for hidden in ("AWS", "SES", "Amazon"):
         assert hidden not in page, hidden
     assert '<div class="notice">' not in card

@@ -83,24 +83,26 @@ def test_half_year_candidate_sees_nothing_above_their_level():
         _lead("Mid Senior Co", "Seniority level Mid-Senior level"),
         _lead("About Us Co", "About us: 20 years of history. Requirements: 3+ years of experience."),
         _lead("Unlabelled Co", "Build models for clients."),
+        _lead("Entry Co", "Fresh graduates welcome to apply."),
     ]
-    # Every verified level above the candidate is removed. The unlabelled
-    # posting names both of the candidate's skills, so it stays, last.
-    assert _shown(0.5, *jobs)[-1] == "Unlabelled Co"
+    # Every level above the candidate is removed, and so is a posting that
+    # does not show it is entry-level. An entry-level posting without years stays, last.
+    assert _shown(0.5, *jobs)[-1] == "Entry Co"
     assert sorted(_shown(0.5, *jobs)[:-1]) == ["Fresher Co", "Six Months Co"]
 
 
-def test_unlabelled_posting_for_early_careers_needs_two_skills_and_ranks_below_verified():
-    weak = JobLead("api", "Data Scientist", "Weak Co", "Kolkata", "https://jobs.example/weak", "Python for client projects.")
-    assert _shown(0.5, weak) == []  # one skill, level unknown
-    assert _shown(0.5, replace(weak, source_metadata={"experience_filtered": True})) == ["Weak Co"]
-    assert _shown(3, weak) == ["Weak Co"]
-    unlabelled = _lead("Unlabelled Co", "Build models for clients.")  # names Python and Machine Learning
+def test_early_careers_see_only_entry_level_postings_when_years_are_not_stated():
+    unlabelled = _lead("Unlabelled Co", "Build models for clients.")  # names both skills, level unknown
+    assert _shown(0.5, unlabelled) == []
+    assert _shown(2, unlabelled) == []  # 0 to 2 years are all early career
+    assert _shown(0.5, replace(unlabelled, source_metadata={"experience_filtered": True})) == ["Unlabelled Co"]
+    assert _shown(3, unlabelled) == ["Unlabelled Co"]
+    # "Preferred: 5+ years" shows it is not an entry-level job.
+    assert _shown(1, _lead("Preferred Co", "Preferred: 5+ years of experience in analytics.", title="Junior Data Scientist")) == []
+    junior = _lead("Junior Co", "Build models for clients.", title="Junior Data Scientist")
     verified = _lead("Verified Co", "Experience: 0-1 Yrs.")
-    ranked = rank_job_leads([unlabelled, verified], _intent(0.5), RESUME, SearchConfig(validate_job_links=False))
-    assert [job.company for job in ranked] == ["Verified Co", "Unlabelled Co"]
-    assert ranked[1].match_score <= 65
-    assert "Experience requirement unverified" in ranked[1].match_reasons
+    ranked = rank_job_leads([junior, verified], _intent(0.5), RESUME, SearchConfig(validate_job_links=False))
+    assert {job.company for job in ranked} == {"Verified Co", "Junior Co"}
 
 
 def test_structured_source_experience_is_used_when_the_text_has_none():

@@ -10,14 +10,28 @@ from __future__ import annotations
 
 from html import escape
 
-ASSET_VERSION = "20261207a"
+ASSET_VERSION = "20261228b"
 # Arabic faces are loaded by unicode-range, so English pages
 # download only the Latin files.
 FONTS_URL = (
-    "https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800"
-    "&family=Public+Sans:wght@400;500;600;700"
+    "https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700"
+    "&family=Cinzel:wght@600"
     "&family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap"
 )
+
+# The Kairoz mark: an hourglass in a circle, drawn in the current text colour.
+BRAND_MARK = (
+    '<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" '
+    'stroke-linejoin="round" aria-hidden="true" focusable="false">'
+    '<circle cx="20" cy="20" r="18.2"/>'
+    '<path d="M12.6 10.4h14.8M12.6 29.6h14.8"/>'
+    '<path d="M14.3 10.6c0 5.6 4.4 7.4 4.4 9.4s-4.4 3.8-4.4 9.4M25.7 10.6c0 5.6-4.4 7.4-4.4 9.4s4.4 3.8 4.4 9.4"/>'
+    '<path d="M16.2 13.6h7.6c-.8 2.4-2.3 3.6-3.8 4.6-1.5-1-3-2.2-3.8-4.6z" fill="currentColor" stroke="none"/>'
+    '<path d="M15.8 28.9c.6-2.6 2.3-4.1 4.2-4.6 1.9.5 3.6 2 4.2 4.6z" fill="currentColor" stroke="none"/>'
+    '</svg>'
+)
+BRAND_NAME = '<span class="brand-name"><b>Job Hunting Agent</b><small>by Kairoz Corporation</small></span>'
+
 
 # code: (name shown in the picker, text direction)
 # Hindi translations are kept in scripts/i18n_strings.py and can be re-enabled
@@ -86,9 +100,9 @@ def _nav_link(href: str, label: str, icon_name: str, active: str, key: str, extr
 def head(title: str) -> str:
     """Document head shared by every page; the theme is applied before paint."""
     return (
-        '<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8">'
+        '<!doctype html><html lang="en" data-theme="light"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        '<meta name="color-scheme" content="dark light">'
+        '<meta name="color-scheme" content="light dark">'
         f"<title>{escape(title)} · Job Hunting Agent</title>"
         "<script>try{var t=localStorage.getItem('jha-theme');if(t)document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>"
         '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
@@ -151,14 +165,13 @@ def app_shell(
         '<body class="ux"><a class="skip-link" href="#content">Skip to content</a>'
         '<div class="shell">'
         '<aside class="sidebar" id="sidebar" aria-label="Main navigation">'
-        '<a class="brand" href="/"><span class="brand-mark" aria-hidden="true">J</span>'
-        "<span>Job Hunting Agent<small>Resume to offer</small></span></a>"
+        f'<a class="brand" href="/" aria-label="Job Hunting Agent home"><span class="brand-mark">{BRAND_MARK}</span>{BRAND_NAME}</a>'
         f'{nav}<div class="sidebar-foot">{foot}</div></aside>'
         '<div class="main"><header class="topbar">'
         f'<button class="btn btn-icon menu-button" id="menu-button" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="Open navigation">{icon("menu")}</button>'
         f'<h1 class="topbar-title" id="page-title">{escape(title)}</h1>'
         f'<div class="topbar-actions">{actions}{language_picker()}'
-        f'<button class="btn btn-icon btn-quiet" type="button" data-theme-toggle aria-label="Switch to light theme">{icon("theme")}</button></div>'
+        f'<button class="btn btn-icon btn-quiet" type="button" data-theme-toggle aria-label="Switch to dark theme">{icon("theme")}</button></div>'
         '</header>'
         f'<main class="content" id="content" tabindex="-1">{body}</main></div></div>'
         f'<script src="/static/ui/shell.js?v={ASSET_VERSION}"></script>{script_tags}'
@@ -179,8 +192,8 @@ def practice_nav(active: str, user_email: str) -> str:
         f'<link rel="stylesheet" href="{FONTS_URL}">'
         f'<link rel="stylesheet" href="/static/ui/app.css?v={ASSET_VERSION}">'
         '<nav class="ux-nav" aria-label="Main navigation">'
-        '<a class="ux-nav-brand" href="/"><b aria-hidden="true">J</b>Job Hunting Agent</a>'
-        f'{items}<span class="ux-nav-end">{language_picker("ux-nav-lang")}<span style="color:#a3b1d6;font-weight:500">Signed in as {escape(user_email)}</span>'
+        f'<a class="ux-nav-brand" href="/">{BRAND_MARK}Job Hunting Agent</a>'
+        f'{items}<span class="ux-nav-end">{language_picker("ux-nav-lang")}<span style="color:#cfe6e4;font-weight:500">{escape(user_email)}</span>'
         '<form method="post" action="/api/auth/logout"><button type="submit">Sign out</button></form></span></nav>'
     )
 
@@ -191,7 +204,7 @@ _PAGE_STYLE = r"""<style>
   .ux .kpi { padding:16px 18px; border-left:1px solid var(--line); min-width:0; }
   .ux .kpi:first-child { border-left:0; }
   .ux .kpi > span { color:var(--muted); font-size:13px; }
-  .ux .kpi strong { display:block; margin-top:6px; font:800 26px/1.1 var(--display); }
+  .ux .kpi strong { display:block; margin-top:6px; font:600 26px/1.1 var(--display); }
   .ux .kpi small { display:block; margin-top:6px; color:var(--muted); font-size:12px; }
   .ux .up { color:var(--good); } .ux .down { color:var(--bad); }
   .ux .two { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:16px; }
@@ -459,6 +472,25 @@ _PRIVACY_SCRIPT = _ESCAPE_JS + r"""
       }
     });
     if (document.getElementById('consent-state')) loadPrivacy();
+    const nameForm = document.getElementById('account-name-form');
+    if (nameForm) {
+      const nameInput = document.getElementById('account-name-input');
+      const nameStatus = document.getElementById('account-name-status');
+      fetch('/api/account/name').then((r) => r.ok ? r.json() : null).then((data) => { if (data) nameInput.value = data.account_name || ''; }).catch(() => {});
+      nameForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        nameStatus.textContent = '';
+        try {
+          const response = await fetch('/api/account/name', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: nameInput.value }) });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data.detail || 'Could not save your name.');
+          nameInput.value = data.account_name;
+          nameStatus.textContent = 'Saved.';
+        } catch (error) {
+          nameStatus.textContent = error.message;
+        }
+      });
+    }
 """
 
 
@@ -466,6 +498,10 @@ def privacy_page(user_email: str, purpose: str, retention_days: int, version: st
     signed_in = bool(user_email)
     controls = (
         f"""
+  <section class="panel"><h2>Your name</h2>
+    <form class="name-row" id="account-name-form"><label class="field" for="account-name-input"><span class="field-label">Full name</span>
+      <input id="account-name-input" autocomplete="name" maxlength="80" required></label>
+      <button class="btn" type="submit" id="account-name-save">Save</button><span class="muted" id="account-name-status" role="status"></span></form></section>
   <section class="panel"><h2>Your consent</h2><div id="consent-state"><div class="skeleton" style="height:44px"></div></div></section>
   <section class="two">
     <div class="panel"><h2>Download my data</h2><p class="muted" style="margin-bottom:14px">A JSON file with your profile, runs, job leads, tests, interviews, approval queue and activity log.</p>

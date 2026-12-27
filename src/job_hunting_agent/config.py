@@ -11,7 +11,7 @@ from .models import CandidateProfile
 # original posting wins de-duplication. Keyed partner sources (adzuna,
 # careerjet, jooble) are skipped automatically when no key is configured.
 DEFAULT_PORTALS: tuple[str, ...] = (
-    "himalayas", "remotive", "arbeitnow", "linkedin", "naukri",
+    "himalayas", "remotive", "arbeitnow", "linkedin", "naukri", "careers",
     "jobicy", "remoteok", "adzuna", "careerjet", "jooble", "jsearch",
 )
 

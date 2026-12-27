@@ -14,6 +14,7 @@ from .config import AppConfig
 from .models import ApplicationResult, AtsReport, JobLead, Resume
 from .job_validation import deduplicate_job_leads, validate_job_leads
 from .portals import build_search_intent, get_adapters, rank_job_leads
+from . import source_health
 from .resume_templates import recommend_template
 from .reports import write_ats_report, write_run_summary
 from .resume import parse_resume
@@ -111,6 +112,11 @@ class JobHuntingAgent:
                 if name in {futures[future] for future in pending}:
                     stats["status"] = "timeout"
             self.timings["sources"] = self._source_stats  # type: ignore[assignment]
+            self.timings["search_health"] = source_health.run_health(self._source_stats)  # type: ignore[assignment]
+            if self.timings["search_health"] != "ok":
+                failing = {name: f"{item.get('status')} {item.get('detail') or ''}".strip()
+                           for name, item in self._source_stats.items() if item.get("status") not in (*source_health.ANSWERED, "disabled")}
+                logger.warning("Job search health %s; sources not answering: %s", self.timings["search_health"], failing)
             if pending:
                 self.timings["skipped_portals"] = sorted(futures[future] for future in pending)  # type: ignore[assignment]
                 logger.warning("Job search budget reached; skipped slow portals: %s", ", ".join(futures[future] for future in pending))
@@ -120,27 +126,48 @@ class JobHuntingAgent:
         self.timings["validation"] = round(time.monotonic() - started, 2)
         report = score_future.result()[1]
         self.timings["ats"] = round(time.monotonic() - started, 2)
-        ranked = rank_job_leads(jobs, intent, resume, self.config.search)
+        rejections: dict[str, dict[str, int]] = {}
+        ranked = rank_job_leads(jobs, intent, resume, self.config.search, rejections)
         self.timings["ranking"] = round(time.monotonic() - started, 2)
+        cap = self.config.search.max_jobs_per_portal
         counts: dict[str, int] = {}
         limited: list[JobLead] = []
+        overflow: list[JobLead] = []
         for job in ranked:
-            if counts.get(job.portal, 0) >= self.config.search.max_jobs_per_portal:
+            if counts.get(job.portal, 0) >= cap:
+                overflow.append(job)
                 continue
             counts[job.portal] = counts.get(job.portal, 0) + 1
             limited.append(job)
+        # The per-source limit keeps one board from crowding out the others.
+        # When the others found little, show more good matches instead of
+        # hiding them: fill up to twice the limit from the best of the rest.
+        room = max(0, cap * 2 - len(limited))
+        if room and overflow:
+            limited = sorted([*limited, *overflow[:room]], key=lambda job: job.match_score, reverse=True)
         limited = diversify_sources(limited)
-        self._record_source_yield(jobs, ranked, limited)
+        self._record_source_yield(jobs, ranked, limited, rejections)
         return resume, report, limited
 
-    def _record_source_yield(self, valid: list[JobLead], matched: list[JobLead], shown: list[JobLead]) -> None:
-        """Per source: valid (live, de-duplicated) leads, leads that passed the fit checks, and leads shown."""
+    def _record_source_yield(
+        self, valid: list[JobLead], matched: list[JobLead], shown: list[JobLead],
+        rejections: dict[str, dict[str, int]] | None = None,
+    ) -> None:
+        """Per source: valid (live, de-duplicated) leads, leads that passed the fit
+        checks, leads shown, and why the others were not shown.
+
+        Leads are counted against the source that found them, not the portal they
+        link to: a Google for Jobs (JSearch) lead may point at Indeed or LinkedIn.
+        """
         for label, leads in (("valid", valid), ("matched", matched), ("shown", shown)):
             tally: dict[str, int] = {}
             for job in leads:
-                tally[job.portal] = tally.get(job.portal, 0) + 1
+                source = str(job.source_metadata.get("found_by") or job.portal)
+                tally[source] = tally.get(source, 0) + 1
             for name, stats in self._source_stats.items():
                 stats[label] = tally.get(name, 0)
+        for name, stats in self._source_stats.items():
+            stats["not_shown"] = dict((rejections or {}).get(name, {}))
 
     def _with_additions(self, job: JobLead, resume: Resume) -> JobLead:
         """Attach the job's Additional Skills plus why the list is what it is."""
@@ -175,18 +202,26 @@ class JobHuntingAgent:
         if callable(enabled) and not enabled():
             stats.update(status="disabled", seconds=0.0)
             return []
+        error = ""
+        leads: list[JobLead] = []
         try:
-            leads = adapter.search(intent, self.config.search, self.config.profile)
-            failures = int(getattr(adapter, "_failures", 0) or 0)
-            stats.update(leads=len(leads), status="ok" if leads else ("failed" if failures else "empty"))
+            leads = [
+                replace(job, source_metadata={**job.source_metadata, "found_by": name})
+                for job in adapter.search(intent, self.config.search, self.config.profile)
+            ]
+            error = str(getattr(adapter, "last_error", "") or "")
             return leads
-        except Exception:
+        except Exception as exc:
             logger.exception("Portal adapter %s failed", name)
-            stats["status"] = "failed"
+            error = type(exc).__name__
             return []
         finally:
-            stats["seconds"] = round(time.monotonic() - started, 2)
-            logger.info("Portal %s finished in %.1fs", name, time.monotonic() - started)
+            # Name the real cause (answered empty, blocked, rate-limited, unreachable)
+            # instead of reporting every zero as "no postings".
+            status, detail = source_health.classify(name, started, len(leads), error)
+            stats.update(leads=len(leads), status=status, detail=detail, seconds=round(time.monotonic() - started, 2))
+            log = logger.info if status in source_health.ANSWERED else logger.warning
+            log("Portal %s: %s%s, %d leads in %.1fs", name, status, f" ({detail})" if detail else "", len(leads), time.monotonic() - started)
 
     def run(
         self, resume_path: str, *, build_documents: bool = True

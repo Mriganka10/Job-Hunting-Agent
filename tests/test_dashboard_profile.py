@@ -49,12 +49,11 @@ def test_dashboard_shows_live_source_count_and_explains_profile_links(monkeypatc
     client = authenticated_client(f"hero-{uuid4().hex}@example.com")
     page = client.get("/").text
     assert "Portal adapters configured" not in page
-    assert "<strong>7</strong><span>Job sources active</span>" in page
-    assert "+</span> 5 more job boards" in page
+    assert "<strong>8</strong>&nbsp;active" in page and "Company career pages" in page
+    assert page.count('<span class="chip">') >= 7 and '<span class="chip">LinkedIn</span>' in page
     assert "connect your LinkedIn and Naukri profiles" not in page
-    assert "They are not used to sign in to or search LinkedIn or Naukri" in page
     monkeypatch.setenv("JOB_AGENT_JOOBLE_API_KEY", "key")
-    assert len(active_job_sources()) == 8 and "Jooble" in active_job_sources()
+    assert len(active_job_sources()) == 9 and "Jooble" in active_job_sources()
 
 
 @pytest.mark.parametrize("value, expected", [
