@@ -40,8 +40,10 @@ jobs:
           java-version: "21"
       - name: Install
         run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libjpeg-dev zlib1g-dev
           python -m pip install --upgrade pip
-          pip install -e ".[docs,dev]" pandas pip-audit
+          pip install -r requirements-pillow.txt -e ".[docs,dev]" pandas pip-audit
       - name: Unit and integration tests (SQLite)
         run: python -m pytest -q
       - name: Guardrail and storage tests on PostgreSQL
@@ -55,4 +57,4 @@ jobs:
       - name: Code-question answer keys match real interpreters
         run: python scripts/verify_code_questions.py
       - name: Dependency vulnerability scan
-        run: pip-audit --progress-spinner off --skip-editable
+        run: pip-audit --vulnerability-service osv --progress-spinner off --skip-editable
