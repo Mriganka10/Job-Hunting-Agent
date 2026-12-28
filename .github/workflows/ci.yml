@@ -55,4 +55,8 @@ jobs:
       - name: Code-question answer keys match real interpreters
         run: python scripts/verify_code_questions.py
       - name: Dependency vulnerability scan
-        run: pip-audit --progress-spinner off --skip-editable
+        # CVE-2026-137940 (Pillow ImageMath integer overflow, medium, local): no
+        # fixed Pillow release exists yet. Pillow comes in only through
+        # reportlab, and this app never calls ImageMath. Remove the ignore as
+        # soon as a fixed Pillow is released, so the scan blocks it again.
+        run: pip-audit --progress-spinner off --skip-editable --ignore-vuln CVE-2026-137940

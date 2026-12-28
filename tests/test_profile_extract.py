@@ -47,3 +47,13 @@ def test_skill_labels_and_proficiency_are_dropped_but_items_keep_their_spelling(
     skills, source = extract_skills(doc)
     assert source == "section"
     assert skills == ["Python", "C++", "JavaScript", "Git", "VS Code", "Microsoft Excel"]
+
+
+def test_city_beside_icon_labels_is_found_however_the_pdf_reader_splits_lines():
+    # pypdf 6 gives "Email" / "LinkedIn" / "HOWRAH" on separate lines; pypdf 7
+    # joins them into one line. Both must give the same city.
+    from job_hunting_agent.profile_extract import _prepare, extract_city
+
+    for contact in ("Email\nLinkedIn\nHOWRAH", "Email LinkedIn HOWRAH"):
+        doc = _prepare(f"ROHAN DUTTA\n+91 8017654321 Phone\nrohan@example.com\n{contact}\nSKILLS\nJava", [])
+        assert extract_city(doc, "ROHAN DUTTA") == "Howrah", contact

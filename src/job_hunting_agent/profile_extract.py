@@ -954,7 +954,9 @@ def extract_city(doc: _Text, name: str = "") -> str:
             break
         header.append(line)
     contact = [line for line in (doc.sections.get("contact") or "").splitlines() if line.strip()]
-    pool = [line for line in dict.fromkeys([*header, *contact]) if not _RANGE_RE.search(line)]
+    # The top of the page as printed comes first: designed templates store the
+    # contact row late, and PDF readers differ in how they split it into lines.
+    pool = [line for line in dict.fromkeys([*doc.header, *header, *contact]) if not _RANGE_RE.search(line)]
     best: tuple[int, str] | None = None
     for line in pool:
         if name and line.strip() == name:
@@ -963,7 +965,11 @@ def extract_city(doc: _Text, name: str = "") -> str:
         for part in parts:
             if name and part.strip() == name:
                 continue
-            if _EMAIL_RE.search(part) or re.search(r"https?://|www\.|linkedin|github", part, re.I):
+            if _EMAIL_RE.search(part) or re.search(r"https?://|www\.|\.com/|linkedin\.|github\.", part, re.I):
+                continue
+            # Icon labels printed beside the values ("Email LinkedIn HOWRAH").
+            part = re.sub(r"\b(?:e-?mail|phone|mobile|linkedin|github|portfolio|website)\b", " ", part, flags=re.I).strip()
+            if not part:
                 continue
             labelled = bool(re.match(r"^\s*(?:address|location|city|current location|based in|residence)\s*[:\-–]", part, re.I))
             found = cities_in(part)
