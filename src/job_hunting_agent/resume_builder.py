@@ -276,7 +276,8 @@ def _resume_sections(
     job: JobLead | None = None,
 ) -> list[tuple[str, list[str]]]:
     target_roles = _ordered_terms((*profile.target_roles, *resume.inferred_roles))
-    role_profile, _, _ = select_role_profile(profile.target_roles, resume.inferred_roles, profile.job_description)
+    roles = (*profile.target_roles, profile.job_area) if profile.job_area else profile.target_roles
+    role_profile, _, _ = select_role_profile(roles, resume.inferred_roles, profile.job_description)
     # Never inject a missing ATS keyword unless it is already supported by the
     # candidate profile or resume evidence.
     additions = job_skill_additions(resume, profile, job) if job else ()

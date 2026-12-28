@@ -33,6 +33,11 @@ DEFAULT_LIMITS: dict[str, tuple[int, int]] = {
     "run": (10, 60 * 60),  # Run Agent: JSearch/Adzuna + LLM ATS review
     "schedule": (10, 60 * 60),
     "tailored_resume": (15, 60 * 60),  # tailored / template resume preparation
+    "job_description": (20, 60 * 60),  # job descriptions analysed per hour (paste or upload)
+    "institution_invite": (30, 60 * 60),  # placement team: invite lists and edits
+    "institution_jd": (30, 60 * 60),  # placement team: job descriptions shared with students
+    "institution_reminder": (10, 60 * 60),  # placement team: reminder batches to inactive students
+    "institution_request": (3, 24 * 60 * 60),  # a college asking for a placement-team account
     "resume_extract": (30, 60 * 60),  # "Fill from my resume" on the dashboard (local parsing/OCR)
     # Short burst limits only. The weekly per-account caps for mock tests and
     # interviews live in ``quotas`` (JOB_AGENT_QUOTA_*_WEEKLY).

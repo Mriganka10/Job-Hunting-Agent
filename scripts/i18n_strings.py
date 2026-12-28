@@ -910,6 +910,122 @@ listings load only in a browser	लिस्टिंग केवल ब्र�
 lists jobs in Europe	यूरोप की नौकरियाँ दिखाता है	يعرض وظائف في أوروبا
 With up to 2 years of experience, a posting that does not state the experience it needs is shown only when it is clearly entry-level, so you only see jobs at your level.	अधिकतम 2 वर्ष के अनुभव पर, जो पोस्टिंग ज़रूरी अनुभव नहीं बताती वह तभी दिखती है जब वह साफ़ तौर पर एंट्री-लेवल हो, ताकि आपको केवल आपके स्तर की नौकरियाँ दिखें।	مع خبرة حتى سنتين، لا يظهر الإعلان الذي لا يذكر الخبرة المطلوبة إلا إذا كان واضحًا أنه لمستوى المبتدئين، لترى الوظائف المناسبة لمستواك فقط.
 Add your name	अपना नाम जोड़ें	أضف اسمك
+Job area	जॉब क्षेत्र	مجال العمل
+Choose a job area	जॉब क्षेत्र चुनें	اختر مجال العمل
+Your job area	आपका जॉब क्षेत्र	مجال عملك
+Consulting	कंसल्टिंग	الاستشارات
+Secondary Research	सेकेंडरी रिसर्च	البحث الثانوي
+Analytics	एनालिटिक्स	التحليلات
+Marketing	मार्केटिंग	التسويق
+Finance	फ़ाइनेंस	المالية
+Human Resources	मानव संसाधन	الموارد البشرية
+Sales & Business Development	सेल्स और बिज़नेस डेवलपमेंट	المبيعات وتطوير الأعمال
+Product Management	प्रोडक्ट मैनेजमेंट	إدارة المنتجات
+Software & IT	सॉफ़्टवेयर और IT	البرمجيات وتقنية المعلومات
+Data Science & AI	डेटा साइंस और AI	علم البيانات والذكاء الاصطناعي
+Engineering	इंजीनियरिंग	الهندسة
+Design & Creative	डिज़ाइन और क्रिएटिव	التصميم والإبداع
+Healthcare	हेल्थकेयर	الرعاية الصحية
+Education & Training	शिक्षा और प्रशिक्षण	التعليم والتدريب
+Customer Support	कस्टमर सपोर्ट	دعم العملاء
+Type the role, then press Enter	भूमिका लिखें, फिर Enter दबाएँ	اكتب الدور ثم اضغط Enter
+Paste the company's job description. We'll tailor your resume and prepare interview questions and a mock test for this role.	कंपनी का जॉब विवरण पेस्ट करें। हम इस भूमिका के लिए आपका रिज़्यूमे तैयार करेंगे और इंटरव्यू प्रश्न व मॉक टेस्ट बनाएँगे।	الصق الوصف الوظيفي للشركة. سنكيّف سيرتك الذاتية ونجهز أسئلة المقابلة واختبارًا تجريبيًا لهذا الدور.
+Matched skills	मेल खाते कौशल	المهارات المطابقة
+Missing skills	छूटे कौशल	المهارات الناقصة
+Likely interview questions	संभावित इंटरव्यू प्रश्न	أسئلة المقابلة المحتملة
+Your progress	आपकी प्रगति	تقدمك
+Applications and offers	आवेदन और ऑफ़र	الطلبات والعروض
+Profile and resume	प्रोफ़ाइल और रिज़्यूमे	الملف الشخصي والسيرة الذاتية
+Skills to improve	सुधारने योग्य कौशल	مهارات للتحسين
+Interview call	इंटरव्यू कॉल	دعوة مقابلة
+Unconfirmed	अपुष्ट	غير مؤكد
+Confirmed	पुष्ट	مؤكد
+Applied	आवेदन किया	تم التقديم
+Placed	प्लेस्ड	تم التعيين
+Placed (joined)	प्लेस्ड (जॉइन किया)	تم التعيين (التحق)
+What happened	क्या हुआ	ماذا حدث
+Nothing added yet.	अभी कुछ नहीं जोड़ा गया।	لم تتم إضافة شيء بعد.
+Your resume, practice and applications over time.	समय के साथ आपका रिज़्यूमे, अभ्यास और आवेदन।	سيرتك الذاتية وتدريبك وطلباتك بمرور الوقت.
+Add what happens with your applications. Offers and placements stay unconfirmed until your placement team confirms them.	अपने आवेदनों का हाल जोड़ें। ऑफ़र और प्लेसमेंट तब तक अपुष्ट रहते हैं जब तक प्लेसमेंट टीम पुष्टि न करे।	أضف ما يحدث لطلباتك. تبقى العروض والتعيينات غير مؤكدة حتى يؤكدها فريق التوظيف.
+Repeats this search every day at the time you choose and shows only what is new.	यह खोज हर दिन आपके चुने समय पर दोहराता है और केवल नया दिखाता है।	يكرر هذا البحث كل يوم في الوقت الذي تختاره ويعرض الجديد فقط.
+Research Methods	रिसर्च मेथड्स	مناهج البحث
+Placement team	प्लेसमेंट टीम	فريق التوظيف
+Institutions	संस्थान	المؤسسات
+Institution	संस्थान	المؤسسة
+Your institution	आपका संस्थान	مؤسستك
+Report	रिपोर्ट	التقرير
+Students	छात्र	الطلاب
+Follow-up	फ़ॉलो-अप	المتابعة
+Section	अनुभाग	القسم
+Batch	बैच	الدفعة
+Course	कोर्स	المقرر
+Specialisation	स्पेशलाइज़ेशन	التخصص
+Compare by	इसके अनुसार तुलना	قارن حسب
+All batches	सभी बैच	كل الدفعات
+All courses	सभी कोर्स	كل المقررات
+All specialisations	सभी स्पेशलाइज़ेशन	كل التخصصات
+Download Excel	Excel डाउनलोड करें	تنزيل Excel
+Company readiness	कंपनी के लिए तैयारी	الجاهزية للشركات
+Invite students	छात्रों को आमंत्रित करें	دعوة الطلاب
+Invited students	आमंत्रित छात्र	الطلاب المدعوون
+Invite	आमंत्रित करें	دعوة
+Email the invitation	आमंत्रण ईमेल करें	أرسل الدعوة بالبريد الإلكتروني
+Share a job description	जॉब विवरण साझा करें	شارك وصفًا وظيفيًا
+Shared job descriptions	साझा किए गए जॉब विवरण	الأوصاف الوظيفية المشتركة
+Share with	इनके साथ साझा करें	شارك مع
+Share with students	छात्रों के साथ साझा करें	شارك مع الطلاب
+Students who need a nudge	जिन छात्रों को याद दिलाना है	طلاب يحتاجون إلى تذكير
+Inactive for	इतने समय से निष्क्रिय	غير نشط منذ
+Send reminder to selected	चुने गए छात्रों को याद दिलाएँ	أرسل تذكيرًا للمحددين
+Share my progress	मेरी प्रगति साझा करें	شارك تقدمي
+Decline	अस्वीकार करें	رفض
+Stop sharing	साझा करना बंद करें	أوقف المشاركة
+They can see	वे देख सकते हैं	يمكنهم رؤية
+They cannot see	वे नहीं देख सकते	لا يمكنهم رؤية
+What they can and cannot see	वे क्या देख सकते हैं और क्या नहीं	ما يمكنهم رؤيته وما لا يمكنهم
+You can stop sharing at any time on Privacy & my data.	आप गोपनीयता और मेरा डेटा में कभी भी साझा करना बंद कर सकते हैं।	يمكنك إيقاف المشاركة في أي وقت من صفحة الخصوصية وبياناتي.
+No placement team has invited you. When one does, you choose here whether to share your progress with them.	किसी प्लेसमेंट टीम ने आपको आमंत्रित नहीं किया है। आमंत्रण आने पर आप यहाँ तय करेंगे कि अपनी प्रगति साझा करनी है या नहीं।	لم يدعُك أي فريق توظيف بعد. عندما يحدث ذلك، تختار هنا ما إذا كنت تشارك تقدمك معه.
+Sharing	साझा कर रहे हैं	يشارك
+Invited	आमंत्रित	مدعو
+Declined	अस्वीकृत	مرفوض
+Stopped sharing	साझा करना बंद किया	أوقف المشاركة
+Needs support	सहायता चाहिए	يحتاج إلى دعم
+Not started	शुरू नहीं किया	لم يبدأ
+Readiness	तैयारी	الجاهزية
+Last active	अंतिम सक्रियता	آخر نشاط
+Add as confirmed	पुष्ट के रूप में जोड़ें	أضف كمؤكد
+Confirm	पुष्टि करें	تأكيد
+Mark unconfirmed	अपुष्ट चिह्नित करें	وضع علامة غير مؤكد
+Added by your placement team	आपकी प्लेसमेंट टीम ने जोड़ा	أضافه فريق التوظيف
+New institution	नया संस्थान	مؤسسة جديدة
+Institution name	संस्थान का नाम	اسم المؤسسة
+Placement team emails	प्लेसमेंट टीम के ईमेल	البريد الإلكتروني لفريق التوظيف
+Create	बनाएँ	إنشاء
+Search name or email	नाम या ईमेल खोजें	ابحث بالاسم أو البريد الإلكتروني
+Sharing progress	प्रगति साझा कर रहे हैं	يشاركون التقدم
+Active in 7 days	7 दिनों में सक्रिय	نشط خلال 7 أيام
+Average readiness	औसत तैयारी	متوسط الجاهزية
+Offers	ऑफ़र	العروض
+Request a placement team account	प्लेसमेंट टीम खाते का अनुरोध करें	اطلب حساب فريق التوظيف
+Placement team? Request an account	प्लेसमेंट टीम? खाते का अनुरोध करें	فريق توظيف؟ اطلب حسابًا
+Placement team account	प्लेसमेंट टीम खाता	حساب فريق التوظيف
+Account requests	खाता अनुरोध	طلبات الحسابات
+Waiting for review	समीक्षा की प्रतीक्षा	بانتظار المراجعة
+Approved	स्वीकृत	تمت الموافقة
+Show	दिखाएँ	عرض
+Send request	अनुरोध भेजें	إرسال الطلب
+Your role	आपकी भूमिका	دورك
+Website	वेबसाइट	الموقع الإلكتروني
+City	शहर	المدينة
+Anything else	कुछ और	أي شيء آخر
+Other placement team emails	प्लेसमेंट टीम के अन्य ईमेल	بريد إلكتروني آخر لفريق التوظيف
+Approve and create account	स्वीकृत करें और खाता बनाएँ	وافق وأنشئ الحساب
+Note to the college	कॉलेज के लिए नोट	ملاحظة للكلية
+Choose	चुनें	اختر
+Under 200	200 से कम	أقل من 200
+200 to 1,000	200 से 1,000	من 200 إلى 1,000
+1,000 to 5,000	1,000 से 5,000	من 1,000 إلى 5,000
+More than 5,000	5,000 से अधिक	أكثر من 5,000
 """
 
 # (English regex, Hindi template, Arabic template). $1 = captured value,

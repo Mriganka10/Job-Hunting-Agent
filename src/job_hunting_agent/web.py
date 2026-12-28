@@ -716,7 +716,10 @@ def verify_otp(request: Request, email: Annotated[str, Form()] = "", otp: Annota
             raise HTTPException(status_code=429, detail="Too many wrong codes. This code is now blocked; request a new OTP.")
         raise HTTPException(status_code=400, detail="Invalid or expired OTP.")
     metrics.emit("login_ok", user_email=normalized)
-    response = RedirectResponse("/", status_code=303)
+    next_page = request.cookies.get("jha_next", "")
+    response = RedirectResponse(next_page if next_page in NEXT_PAGES else "/", status_code=303)
+    if next_page:
+        response.delete_cookie("jha_next")
     response.set_cookie(
         SESSION_COOKIE,
         _session_token(normalized),
@@ -732,6 +735,10 @@ def verify_otp(request: Request, email: Annotated[str, Form()] = "", otp: Annota
 def logout() -> RedirectResponse:
     response = RedirectResponse("/login", status_code=303)
     response.delete_cookie(SESSION_COOKIE)
+    # Signing out also clears what this site kept in the browser (saved mock-test
+    # answers, cached pages), so the next person on a shared computer starts clean.
+    # The account and its saved data on the server are untouched.
+    response.headers["Clear-Site-Data"] = '"cache", "storage"'
     return response
 
 
@@ -1025,6 +1032,7 @@ def complete_mock_interview(
         feedback=scorecard,
     )
     proctor.finish(user_email, "mock_interview", session_id)
+    _record_baseline(user_email, "mock_interview", scorecard.get("score"), "first mock interview")
     metrics.emit(
         "mock_interview_completed", user_email=user_email, value=float(scorecard.get("score") or 0),
         job_specific=bool(session.get("job_id")), answered=int(scorecard.get("answered") or 0),
@@ -1146,6 +1154,7 @@ def submit_mock_test(
     stored_answers = {item["id"]: item["selected_index"] for item in scorecard["review"]}
     saved = complete_mock_test(user_email, test_id, answers=stored_answers, scorecard=scorecard) or record
     proctor.finish(user_email, "mock_test", test_id)
+    _record_baseline(user_email, "mock_test", scorecard.get("percent"), "first mock test")
     metrics.emit("mock_test_completed", user_email=user_email, value=float(scorecard.get("percent") or 0),
                  job_specific=bool(record.get("job_id")), questions=int(scorecard.get("total") or 0),
                  timed_out=bool((scorecard.get("time") or {}).get("submitted_after_time_limit")))
@@ -1400,6 +1409,228 @@ async def extract_resume_details(
     return details
 
 
+# ------------------------------------------------------------ job descriptions
+def _candidate_evidence(user_email: str) -> tuple[list[str], str]:
+    """The student's own skills and resume text, for matching a job description."""
+    profile = _profile_for_user(user_email)
+    skills = list(_split_csv(profile.get("skills", "")))
+    latest = next(iter(latest_runs(user_email, limit=1)), None)
+    snapshot = (((latest or {}).get("payload") or {}).get("improved_resume") or {}).get("_resume_snapshot") or {}
+    text = str(snapshot.get("text") or "")
+    if not text:
+        try:
+            from .resume import parse_resume
+
+            text = parse_resume(_stored_resume_path(user_email)).text
+        except Exception:  # no resume yet, or it cannot be read: match on profile skills only
+            text = ""
+    return skills, text
+
+
+def _stored_resume_path(user_email: str) -> Path:
+    saved = user_profile(user_email) or {}
+    path = Path(saved.get("resume_path") or "")
+    if saved.get("resume_path") and path.exists():
+        return path
+    if saved.get("resume_uri"):
+        return download_file(saved["resume_uri"], _user_upload_dir(user_email))
+    raise HTTPException(status_code=409, detail="Upload your resume on Run & profile first.")
+
+
+def _job_description_view(user_email: str, record: dict, shared: dict[int, str] | None = None) -> dict:
+    from .job_prep import as_job, job_id, likely_questions
+
+    profile = _profile_for_user(user_email)
+    if shared is None:
+        shared = _shared_jd_names(user_email)
+    job = as_job(record)
+    resume = record.get("resume") or {}
+    return {
+        "id": record["id"],
+        "job_id": job_id(record["id"]),
+        "company": record.get("company") or "",
+        "title": record.get("title") or "",
+        "file_name": record.get("file_name") or "",
+        "created_at": datetime.fromtimestamp(float(record.get("ts") or 0), tz=timezone.utc).isoformat(),
+        "description": record.get("description") or "",
+        "analysis": record.get("analysis") or {},
+        "questions": likely_questions(job, area=str(profile.get("job_area") or ""),
+                                      years=float(profile.get("experience_years") or 0)),
+        "resume": {key: resume.get(key) for key in ("status", "error", "validation", "change_summary") if key in resume},
+        "required_experience": job.get("required_experience"),
+        "shared_by": shared.get(int(record.get("id") or 0), ""),
+    }
+
+
+def _shared_jd_names(user_email: str) -> dict[int, str]:
+    """Job descriptions the student's placement team shared: record id -> institution name."""
+    from . import institution_db
+
+    mapping = institution_db.shared_jd_ids_for(user_email)
+    names = {item["institution_id"]: item["name"] for item in institution_db.memberships(user_email)}
+    return {record_id: names.get(institution_id, "Your placement team") for record_id, institution_id in mapping.items()}
+
+
+async def _read_job_description_input(file: UploadFile | None, text: str) -> tuple[str, str]:
+    """The job description text from a pasted box or an uploaded PDF/Word/text file, and the file name."""
+    from .job_prep import MIN_DESCRIPTION_CHARS, clean_description
+
+    file_name = ""
+    if file is not None and file.filename:
+        suffix = Path(file.filename).suffix.lower()
+        if suffix not in {".pdf", ".docx", ".txt", ".md"}:
+            raise HTTPException(status_code=400, detail="Upload the job description as a PDF, Word (DOCX) or text file.")
+        data = await file.read(MAX_EXTRACT_BYTES + 1)
+        if len(data) > MAX_EXTRACT_BYTES:
+            raise HTTPException(status_code=413, detail="This file is larger than 10 MB.")
+
+        def _read() -> str:
+            from .resume import parse_resume
+
+            with tempfile.TemporaryDirectory(prefix="jd-") as folder:
+                path = Path(folder) / f"jd{suffix}"
+                path.write_bytes(data)
+                return parse_resume(path).text
+
+        try:
+            text = await run_in_threadpool(_read)
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail="We couldn't read this file. Paste the text instead.") from exc
+        file_name = Path(file.filename).name[:120]
+    description = clean_description(text)
+    if len(description) < MIN_DESCRIPTION_CHARS:
+        raise HTTPException(status_code=400, detail="Paste the full job description (at least a few lines).")
+    return description, file_name
+
+
+@app.post("/api/job-descriptions")
+async def add_job_description(
+    file: Annotated[UploadFile | None, File()] = None,
+    text: Annotated[str, Form()] = "",
+    company: Annotated[str, Form()] = "",
+    title: Annotated[str, Form()] = "",
+    job_agent_session: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+) -> dict:
+    """Read a job description once (pasted, or a PDF/Word file) and prepare the student for it."""
+    from . import prep_db
+    from .job_prep import analyse, guess_company, guess_title
+
+    user_email = require_user(job_agent_session)
+    enforce_limit("job_description", user_email)
+    description, file_name = await _read_job_description_input(file, text)
+    if prep_db.count_job_descriptions(user_email) >= prep_db.MAX_DESCRIPTIONS:
+        raise HTTPException(status_code=409, detail=f"You can keep up to {prep_db.MAX_DESCRIPTIONS} job descriptions. Delete one first.")
+    skills, resume_text = await run_in_threadpool(_candidate_evidence, user_email)
+    analysis = analyse(description, skills, resume_text)
+    record_id = prep_db.save_job_description(
+        user_email,
+        company=" ".join(company.split())[:80] or guess_company(description),
+        title=" ".join(title.split())[:80] or guess_title(description),
+        description=description, file_name=file_name, analysis=analysis,
+    )
+    metrics.emit("job_description_added", user_email=user_email, uploaded=bool(file_name),
+                 skills=analysis["required_count"], match_percent=analysis["match_percent"])
+    return _job_description_view(user_email, prep_db.job_description(user_email, record_id) or {})
+
+
+@app.get("/api/job-descriptions")
+def list_job_descriptions(job_agent_session: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None) -> dict:
+    from . import prep_db
+
+    user_email = require_user(job_agent_session)
+    shared = _shared_jd_names(user_email)
+    return {"items": [_job_description_view(user_email, record, shared) for record in prep_db.job_descriptions(user_email)]}
+
+
+@app.delete("/api/job-descriptions/{item_id}")
+def remove_job_description(item_id: int, job_agent_session: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None) -> dict:
+    from . import prep_db
+
+    user_email = require_user(job_agent_session)
+    if not prep_db.delete_job_description(user_email, item_id):
+        raise HTTPException(status_code=404, detail="Job description not found.")
+    return {"status": "deleted", "id": item_id}
+
+
+@app.post("/api/job-descriptions/{item_id}/resume")
+def prepare_job_description_resume(item_id: int, job_agent_session: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None) -> dict:
+    """Start building a resume tailored to this job description (from the student's own resume only)."""
+    from . import prep_db
+
+    user_email = require_user(job_agent_session)
+    record = prep_db.job_description(user_email, item_id)
+    if not record:
+        raise HTTPException(status_code=404, detail="Job description not found.")
+    if (record.get("resume") or {}).get("status") == "ready":
+        return {"status": "ready"}
+    enforce_limit("tailored_resume", user_email)
+    _stored_resume_path(user_email)  # 409 with a clear message when there is no resume yet
+    prep_db.update_job_description_resume(user_email, item_id, {"status": "preparing"})
+    _submit_document_task(f"jd:{user_email}:{item_id}", _prepare_job_description_resume, user_email, item_id)
+    return {"status": "preparing"}
+
+
+def _jd_document_inputs(user_email: str) -> tuple[Resume, AtsReport, AppConfig, str]:
+    """Resume, ATS report and settings for tailoring: the latest run's, else built from the saved profile."""
+    latest = next(iter(latest_runs(user_email, limit=1)), None)
+    payload = (latest or {}).get("payload") or {}
+    if ((payload.get("improved_resume") or {}).get("_resume_snapshot") or {}).get("text") and payload.get("_config_snapshot"):
+        return _document_inputs(payload)
+    from .ats import score_resume
+    from .resume import parse_resume
+
+    saved = user_profile(user_email) or {}
+    config = _config_for_user(user_email, _config_from_payload(saved.get("profile_payload") or {}))
+    resume = parse_resume(_stored_resume_path(user_email))
+    report = score_resume(resume, config.profile)
+    return resume, report, config, hashlib.sha256(resume.text.encode("utf-8")).hexdigest()
+
+
+def _prepare_job_description_resume(user_email: str, item_id: int) -> None:
+    from . import prep_db
+    from .job_prep import as_job
+
+    try:
+        record = prep_db.job_description(user_email, item_id)
+        if not record:
+            return
+        resume, report, config, resume_hash = _jd_document_inputs(user_email)
+        job = _job_from_payload(as_job(record))
+        from .resume_templates import DEFAULT_TEMPLATE
+
+        template = DEFAULT_TEMPLATE
+        key = document_cache_key(resume_hash, config.profile, config.application.resume_page_target, job, template=template)
+        artifact, _ = cached_document(
+            config.application.data_dir, key,
+            lambda output: write_tailored_resume(resume, report, config.profile, output, job,
+                                                 page_target=config.application.resume_page_target, template=template),
+        )
+        artifact = _publish_document_artifact(artifact, user_email, f"jd-{item_id}", "tailored")
+        artifact["change_summary"] = change_summary(resume, job, artifact)
+        prep_db.update_job_description_resume(user_email, item_id, {**artifact, "status": "ready"})
+        _emit_document_ready(user_email, "job_description", artifact)
+    except HTTPException as exc:
+        prep_db.update_job_description_resume(user_email, item_id, {"status": "failed", "error": str(exc.detail)})
+    except Exception:  # noqa: BLE001 - shown to the student as a retryable failure
+        import logging
+
+        logging.getLogger(__name__).exception("Tailored resume for a job description failed")
+        prep_db.update_job_description_resume(user_email, item_id, {"status": "failed", "error": "We couldn't build this resume. Try again."})
+
+
+@app.get("/api/job-descriptions/{item_id}/resume.{file_format}")
+def download_job_description_resume(item_id: int, file_format: str,
+                                    job_agent_session: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None):
+    from . import prep_db
+
+    user_email = require_user(job_agent_session)
+    record = prep_db.job_description(user_email, item_id)
+    resume = (record or {}).get("resume") or {}
+    if not record or resume.get("status") != "ready":
+        raise HTTPException(status_code=404, detail="The tailored resume is not ready yet.")
+    return _resume_file_response(resume, file_format)
+
+
 def _cached_json(request: Request, payload: dict) -> Response:
     """A large, rarely changing list: gzip it and let the browser keep it for a day."""
     import gzip
@@ -1447,6 +1678,774 @@ def progress_page(job_agent_session: str | None = Cookie(default=None, alias=SES
     return _localized(render(user_email, is_admin=user_email in ADMIN_EMAILS), jha_lang)
 
 
+# ------------------------------------------------------------ placement teams (institutions)
+# Kairoz admins (JOB_AGENT_ADMIN_EMAILS) create institutions and name their admins. Institution
+# admins invite students by email. A student's progress is visible to an institution only after
+# the student accepts, and stops when they stop sharing.
+REMINDER_GAP_SECONDS = 3 * 24 * 60 * 60
+DEFAULT_REMINDER = ("Your placement team asks you to continue your preparation: update your resume, "
+                    "take a mock test or practise a mock interview.")
+
+
+def _email_configured() -> bool:
+    if EMAIL_PROVIDER == "ses":
+        return _ses_sender_configured()
+    return all(os.getenv(name, "") for name in ("JOB_AGENT_SMTP_HOST", "JOB_AGENT_SMTP_USERNAME", "JOB_AGENT_SMTP_PASSWORD"))
+
+
+def _send_notice_email(to_email: str, subject: str, body: str) -> bool:
+    """Best-effort plain email for invitations and reminders. False when email is not set up or sending fails."""
+    if not _email_configured():
+        return False
+    try:
+        if EMAIL_PROVIDER == "ses":
+            from_email = os.getenv("JOB_AGENT_SES_FROM", os.getenv("JOB_AGENT_SMTP_FROM", "")).strip()
+            _ses_client().send_email(
+                FromEmailAddress=from_email, Destination={"ToAddresses": [to_email]},
+                Content={"Simple": {"Subject": {"Data": subject, "Charset": "UTF-8"}, "Body": {"Text": {"Data": body, "Charset": "UTF-8"}}}},
+            )
+            return True
+        smtp_user = os.getenv("JOB_AGENT_SMTP_USERNAME", "")
+        message = EmailMessage()
+        message["Subject"] = subject
+        message["From"] = os.getenv("JOB_AGENT_SMTP_FROM", smtp_user)
+        message["To"] = to_email
+        message.set_content(body)
+        with smtplib.SMTP(os.getenv("JOB_AGENT_SMTP_HOST", ""), int(os.getenv("JOB_AGENT_SMTP_PORT", "587"))) as smtp:
+            smtp.starttls()
+            smtp.login(smtp_user, os.getenv("JOB_AGENT_SMTP_PASSWORD", ""))
+            smtp.send_message(message)
+        return True
+    except Exception as exc:  # never fail the request because a notice email did not go out
+        print(f"[job-agent] Notice email failed: {type(exc).__name__}")
+        return False
+
+
+def _email_list(text: str) -> tuple[list[str], list[str]]:
+    """Valid, de-duplicated emails from text separated by commas, semicolons, spaces or new lines."""
+    valid, invalid = [], []
+    for item in re.split(r"[\s,;]+", str(text or "")):
+        if not item:
+            continue
+        email = normalize_email(item)
+        if not EMAIL_PATTERN.fullmatch(email):
+            invalid.append(item[:80])
+        elif email not in valid:
+            valid.append(email)
+    return valid, invalid
+
+
+def _invite_rows(text: str) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+    """One student per line: email, batch, course, specialisation (only the email is required)."""
+    rows, errors, seen = [], [], set()
+    for number, line in enumerate(str(text or "").splitlines(), start=1):
+        cells = [cell.strip().strip('"') for cell in re.split(r"[,;\t]", line)]
+        if not any(cells):
+            continue
+        email = normalize_email(cells[0])
+        if not EMAIL_PATTERN.fullmatch(email):
+            if number == 1 and "mail" in cells[0].lower():
+                continue  # a header row from a spreadsheet
+            errors.append({"line": str(number), "text": line[:80]})
+            continue
+        if email in seen:
+            continue
+        seen.add(email)
+        rows.append({"email": email, "batch": cells[1] if len(cells) > 1 else "", "course": cells[2] if len(cells) > 2 else "",
+                     "specialisation": cells[3] if len(cells) > 3 else ""})
+    return rows, errors
+
+
+def require_institution_admin(session_cookie: str | None, institution_id: int) -> tuple[str, dict]:
+    from . import institution_db
+
+    user_email = require_user(session_cookie)
+    record = institution_db.institution(institution_id)
+    if not record:
+        raise HTTPException(status_code=404, detail="Institution not found.")
+    if not institution_db.is_admin(user_email, institution_id):
+        raise HTTPException(status_code=403, detail="Only this institution's placement team can open this.")
+    return user_email, record
+
+
+def _share_jd_with_students(institution_id: int, jd_id: int, emails: list[str]) -> int:
+    """Copy a shared job description into each student's own list, matched against their resume."""
+    from . import institution_db, prep_db
+    from .job_prep import analyse
+
+    jd = institution_db.shared_jd(institution_id, jd_id)
+    if not jd:
+        return 0
+    already = {item["user_email"] for item in institution_db.copies(institution_id) if item["institution_jd_id"] == jd_id}
+    shared = 0
+    for email in emails:
+        if email in already or prep_db.count_job_descriptions(email) >= prep_db.MAX_DESCRIPTIONS:
+            continue
+        try:
+            skills, resume_text = _candidate_evidence(email)
+        except Exception:  # no resume yet: match on nothing, the student still gets the JD and questions
+            skills, resume_text = [], ""
+        record_id = prep_db.save_job_description(
+            email, company=jd.get("company") or "", title=jd.get("title") or "", description=jd["description"],
+            file_name=jd.get("file_name") or "", analysis=analyse(jd["description"], skills, resume_text),
+        )
+        institution_db.record_copy(institution_id, jd_id, email, record_id)
+        shared += 1
+    return shared
+
+
+def _jd_targets(institution_id: int, batches: list[str]) -> list[str]:
+    from . import institution_db
+
+    return [row["user_email"] for row in institution_db.students(institution_id, status="active")
+            if not batches or (row.get("batch") or "") in batches]
+
+
+def _share_existing_jds(institution_id: int, email: str, batch: str) -> None:
+    """A student who joins later gets the job descriptions already shared with their batch."""
+    from . import institution_db
+
+    for jd in institution_db.shared_jds(institution_id):
+        if not jd.get("batches") or batch in jd["batches"]:
+            _share_jd_with_students(institution_id, jd["id"], [email])
+
+
+def _send_invites(institution_name: str, emails: list[str], base_url: str) -> None:
+    from .institution_db import SHARED_WITH_INSTITUTION
+
+    shared = "\n".join(f"- {item}" for item in SHARED_WITH_INSTITUTION)
+    for email in emails:
+        _send_notice_email(
+            email, f"{institution_name} invited you to Job Hunting Agent",
+            f"{institution_name}'s placement team invited you to share your placement preparation with them.\n\n"
+            f"Sign in at {base_url} with this email address ({email}) and open Privacy & my data to accept or decline.\n\n"
+            f"If you accept, they can see:\n{shared}\n\nThey cannot see your resume file, your answers or your recruiter emails. "
+            "You can stop sharing at any time.",
+        )
+
+
+# ---- Kairoz admins
+@app.get("/api/admin/institutions")
+def admin_list_institutions(job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    from . import institution_db
+
+    require_admin(job_agent_session)
+    return {"items": institution_db.institutions()}
+
+
+@app.post("/api/admin/institutions")
+def admin_create_institution(payload: Annotated[dict, Body()], job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    from . import institution_db
+
+    user_email = require_admin(job_agent_session)
+    name = " ".join(str(payload.get("name") or "").split())[:120]
+    admins, invalid = _email_list(str(payload.get("admins") or ""))
+    if len(name) < 2:
+        raise HTTPException(status_code=400, detail="Enter the institution's name.")
+    if invalid:
+        raise HTTPException(status_code=400, detail=f"Check these emails: {', '.join(invalid[:5])}.")
+    if not admins:
+        raise HTTPException(status_code=400, detail="Add at least one placement team email.")
+    institution_id = institution_db.create_institution(name, user_email, admins)
+    metrics.emit("institution_created", user_email=user_email, admins=len(admins))
+    return {"id": institution_id, "items": institution_db.institutions()}
+
+
+@app.post("/api/admin/institutions/{institution_id}/admins")
+def admin_add_institution_admins(institution_id: int, payload: Annotated[dict, Body()],
+                                 job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    from . import institution_db
+
+    user_email = require_admin(job_agent_session)
+    if not institution_db.institution(institution_id):
+        raise HTTPException(status_code=404, detail="Institution not found.")
+    admins, invalid = _email_list(str(payload.get("emails") or ""))
+    if invalid or not admins:
+        raise HTTPException(status_code=400, detail="Enter valid email addresses.")
+    institution_db.add_admins(institution_id, admins, user_email)
+    return {"items": institution_db.institutions()}
+
+
+@app.post("/api/admin/institutions/{institution_id}/admins/remove")
+def admin_remove_institution_admin(institution_id: int, payload: Annotated[dict, Body()],
+                                   job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    from . import institution_db
+
+    require_admin(job_agent_session)
+    email = normalize_email(str(payload.get("email") or ""))
+    if email not in {row for row in next((i["admins"] for i in institution_db.institutions() if i["id"] == institution_id), [])}:
+        raise HTTPException(status_code=404, detail="Not an admin of this institution.")
+    institution_db.remove_member(institution_id, email)
+    return {"items": institution_db.institutions()}
+
+
+@app.get("/admin/institutions", response_class=HTMLResponse)
+def admin_institutions_page(job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE), jha_lang: str | None = Cookie(default=None)) -> HTMLResponse:
+    user_email = current_user_email(job_agent_session)
+    if not user_email:
+        return RedirectResponse("/login", status_code=303)
+    if user_email not in ADMIN_EMAILS:
+        raise HTTPException(status_code=403, detail="Admin access required.")
+    from .institution_pages import admin_institutions_page as render
+
+    return _localized(render(user_email), jha_lang)
+
+
+# ---- account requests: a college asks, a Kairoz admin approves
+NEXT_COOKIE = "jha_next"
+NEXT_PAGES = {"/institutions/request"}  # only these pages can be returned to after sign-in (no open redirect)
+STUDENT_RANGES = ("Under 200", "200 to 1,000", "1,000 to 5,000", "More than 5,000")
+
+
+@app.get("/institutions/request", response_class=HTMLResponse)
+def institution_request_page(job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE),
+                             jha_lang: str | None = Cookie(default=None)) -> HTMLResponse:
+    from .institution_pages import request_page
+
+    user_email = current_user_email(job_agent_session)
+    if not user_email:
+        # Sign in first (the code proves the email belongs to them), then come straight back here.
+        response = RedirectResponse("/login", status_code=303)
+        response.set_cookie(NEXT_COOKIE, "/institutions/request", max_age=30 * 60, httponly=True, secure=COOKIE_SECURE, samesite="lax")
+        return response
+    return _localized(request_page(user_email, STUDENT_RANGES, is_admin=user_email in ADMIN_EMAILS), jha_lang)
+
+
+@app.get("/api/institution-requests/mine")
+def my_institution_requests(job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    from . import institution_db
+
+    user_email = require_user(job_agent_session)
+    return {"items": [_request_view(item, admin=False) for item in institution_db.requests_for(user_email)],
+            "manages": institution_db.admin_institutions(user_email)}
+
+
+def _request_view(item: dict, *, admin: bool) -> dict:
+    stamp = lambda value: datetime.fromtimestamp(float(value), tz=timezone.utc).isoformat() if value else ""  # noqa: E731
+    view = {key: item.get(key) for key in ("id", "institution_name", "contact_name", "role", "city", "website", "students", "status",
+                                           "decision_note", "institution_id")}
+    view.update(created_at=stamp(item.get("created_at")), decided_at=stamp(item.get("decided_at")),
+                status="pending" if item.get("status") == "approving" else item.get("status"))
+    if admin:
+        view.update(email=item["user_email"], phone=item.get("phone") or "", message=item.get("message") or "",
+                    extra_admins=item.get("extra_admins") or [], personal_email=item.get("personal_email"),
+                    decided_by=item.get("decided_by") or "")
+    return view
+
+
+def _notify_kairoz(subject: str, body: str) -> None:
+    for email in sorted(ADMIN_EMAILS):
+        _send_notice_email(email, subject, body)
+
+
+@app.post("/api/institution-requests")
+def create_institution_request(request: Request, background_tasks: BackgroundTasks, payload: Annotated[dict, Body()],
+                               job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    """A placement officer asks for an account. Nothing is created until a Kairoz admin approves it."""
+    from . import institution_db
+
+    user_email = require_user(job_agent_session)
+    enforce_limit("institution_request", user_email)
+    text = lambda key, limit: " ".join(str(payload.get(key) or "").split())[:limit]  # noqa: E731
+    details = {
+        "institution_name": text("institution_name", 120), "contact_name": text("contact_name", 80), "role": text("role", 80),
+        "phone": text("phone", 20), "city": text("city", 60), "website": text("website", 200), "students": text("students", 40),
+        "message": str(payload.get("message") or "").strip()[:500],
+    }
+    if len(details["institution_name"]) < 3:
+        raise HTTPException(status_code=400, detail="Enter the institution's full name.")
+    if len(details["contact_name"]) < 2:
+        raise HTTPException(status_code=400, detail="Enter your name.")
+    if details["phone"] and not re.fullmatch(r"\+?[0-9][0-9 \-]{6,18}", details["phone"]):
+        raise HTTPException(status_code=400, detail="Enter a phone number like +91 98300 12345.")
+    if details["website"] and not re.fullmatch(r"(https?://)?[A-Za-z0-9.-]+\.[A-Za-z]{2,}(/\S*)?", details["website"]):
+        raise HTTPException(status_code=400, detail="Enter the website like www.college.edu.in.")
+    if details["students"] and details["students"] not in STUDENT_RANGES:
+        raise HTTPException(status_code=400, detail="Choose how many students the institution has.")
+    extra, invalid = _email_list(str(payload.get("extra_admins") or ""))
+    extra = [email for email in extra if email != user_email]
+    if invalid:
+        raise HTTPException(status_code=400, detail=f"Check these emails: {', '.join(invalid[:5])}.")
+    if len(extra) > 4:
+        raise HTTPException(status_code=400, detail="Add up to 4 more placement team emails. More can be added after approval.")
+    details["extra_admins"] = extra
+    if any(item["status"] in {"pending", "approving"} for item in institution_db.requests_for(user_email)):
+        raise HTTPException(status_code=409, detail="You already have a request waiting for review.")
+    if institution_db.admin_institutions(user_email):
+        raise HTTPException(status_code=409, detail="You already manage a placement team account. Open Placement team.")
+    request_id = institution_db.save_request(user_email, details)
+    ops_db.audit(user_email, "institution_account_requested", detail={"institution": details["institution_name"]})
+    metrics.emit("institution_requested", user_email=user_email, personal_email=institution_db.personal_email(user_email))
+    background_tasks.add_task(
+        _notify_kairoz, f"New placement team request: {details['institution_name']}",
+        f"{details['contact_name']} ({user_email}) asked for a placement team account for {details['institution_name']}.\n\n"
+        f"Review it at {str(request.base_url).rstrip('/')}/admin/institutions",
+    )
+    return {"id": request_id, "status": "pending"}
+
+
+@app.get("/api/admin/institution-requests")
+def admin_institution_requests(status: str = "", job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    from . import institution_db
+
+    require_admin(job_agent_session)
+    wanted = status if status in institution_db.REQUEST_STATUSES else None
+    items = institution_db.account_requests(None if wanted == "pending" else wanted)
+    if wanted == "pending":
+        items = [item for item in items if item["status"] in {"pending", "approving"}]
+    return {"items": [_request_view(item, admin=True) for item in items]}
+
+
+@app.post("/api/admin/institution-requests/{request_id}/approve")
+def admin_approve_institution_request(request_id: int, request: Request, background_tasks: BackgroundTasks, payload: Annotated[dict, Body()],
+                                      job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    from . import institution_db
+
+    user_email = require_admin(job_agent_session)
+    item = institution_db.account_request(request_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Request not found.")
+    name = " ".join(str(payload.get("name") or item["institution_name"]).split())[:120]
+    note = str(payload.get("note") or "").strip()[:300]
+    if len(name) < 3:
+        raise HTTPException(status_code=400, detail="Enter the institution's name.")
+    if not institution_db.claim_request(request_id, user_email):
+        raise HTTPException(status_code=409, detail="This request was already decided.")
+    try:
+        institution_id = institution_db.create_institution(name, user_email, [item["user_email"], *item.get("extra_admins", [])])
+    except Exception:
+        institution_db.release_request(request_id)
+        raise
+    institution_db.finish_approval(request_id, institution_id, note)
+    ops_db.audit(item["user_email"], "institution_account_approved", actor=user_email, detail={"institution": institution_id})
+    base = str(request.base_url).rstrip("/")
+    for email in [item["user_email"], *item.get("extra_admins", [])]:
+        background_tasks.add_task(
+            _send_notice_email, email, f"Your placement team account for {name} is ready",
+            f"Your placement team account for {name} was approved.\n\nSign in at {base} with {email} and open Placement team "
+            "to invite your students." + (f"\n\nNote from Kairoz: {note}" if note else ""),
+        )
+    metrics.emit("institution_request_approved", user_email=user_email)
+    return {"status": "approved", "institution_id": institution_id}
+
+
+@app.post("/api/admin/institution-requests/{request_id}/reject")
+def admin_reject_institution_request(request_id: int, background_tasks: BackgroundTasks, payload: Annotated[dict, Body()],
+                                     job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    from . import institution_db
+
+    user_email = require_admin(job_agent_session)
+    item = institution_db.account_request(request_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Request not found.")
+    note = str(payload.get("note") or "").strip()[:300]
+    if not institution_db.decide_request(request_id, approve=False, decided_by=user_email, note=note):
+        raise HTTPException(status_code=409, detail="This request was already decided.")
+    ops_db.audit(item["user_email"], "institution_account_rejected", actor=user_email)
+    background_tasks.add_task(
+        _send_notice_email, item["user_email"], f"About your placement team request for {item['institution_name']}",
+        "We could not approve your placement team request." + (f"\n\nReason: {note}" if note else "")
+        + "\n\nReply to this email or send a new request with your official college email.",
+    )
+    metrics.emit("institution_request_rejected", user_email=user_email)
+    return {"status": "rejected"}
+
+
+# ---- placement team
+@app.get("/institution", response_class=HTMLResponse)
+def institution_page(job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE), jha_lang: str | None = Cookie(default=None)) -> HTMLResponse:
+    from . import institution_db
+    from .institution_pages import institution_page as render
+
+    user_email = current_user_email(job_agent_session)
+    if not user_email:
+        return RedirectResponse("/login", status_code=303)
+    managed = institution_db.admin_institutions(user_email)
+    if not managed:
+        raise HTTPException(status_code=403, detail="Only placement teams can open this page.")
+    return _localized(render(user_email, managed, is_admin=user_email in ADMIN_EMAILS), jha_lang)
+
+
+@app.get("/api/institutions/{institution_id}/students")
+def institution_students(institution_id: int, job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    from . import institution_db
+
+    require_institution_admin(job_agent_session, institution_id)
+    rows = institution_db.students(institution_id)
+    return {
+        "items": [{"email": row["user_email"], "name": row.get("display_name") or "", "batch": row.get("batch") or "",
+                   "course": row.get("course") or "", "specialisation": row.get("specialisation") or "", "status": row["status"],
+                   "invited_at": datetime.fromtimestamp(float(row["invited_at"]), tz=timezone.utc).isoformat() if row.get("invited_at") else ""}
+                  for row in rows],
+        "options": institution_db.batches(institution_id),
+        "email_configured": _email_configured(),
+    }
+
+
+@app.post("/api/institutions/{institution_id}/students")
+async def institution_invite(
+    institution_id: int,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    text: Annotated[str, Form()] = "",
+    file: Annotated[UploadFile | None, File()] = None,
+    send_email: Annotated[str, Form()] = "true",
+    job_agent_session: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+) -> dict:
+    """Invite students from a pasted list or a CSV file: email, batch, course, specialisation."""
+    from . import institution_db
+
+    user_email, record = require_institution_admin(job_agent_session, institution_id)
+    enforce_limit("institution_invite", user_email)
+    if file is not None and file.filename:
+        if Path(file.filename).suffix.lower() not in {".csv", ".txt"}:
+            raise HTTPException(status_code=400, detail="Upload a CSV file (save the spreadsheet as CSV).")
+        data = await file.read(2 * 1024 * 1024 + 1)
+        if len(data) > 2 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="This file is larger than 2 MB.")
+        text = data.decode("utf-8-sig", errors="replace")
+    rows, errors = _invite_rows(text)
+    if not rows:
+        raise HTTPException(status_code=400, detail="Add at least one student email (one per line).")
+    if len(rows) > institution_db.MAX_INVITES_PER_LIST:
+        raise HTTPException(status_code=400, detail=f"Invite up to {institution_db.MAX_INVITES_PER_LIST} students at a time.")
+    result = institution_db.invite_students(institution_id, rows, user_email)
+    emailed = send_email.lower() in {"true", "1", "on", "yes"} and _email_configured() and bool(result["invited"])
+    if emailed:
+        background_tasks.add_task(_send_invites, record["name"], result["invited"], str(request.base_url).rstrip("/"))
+    metrics.emit("institution_invited", user_email=user_email, invited=len(result["invited"]), updated=len(result["updated"]))
+    return {**result, "errors": errors, "emailed": emailed, "email_configured": _email_configured()}
+
+
+@app.post("/api/institutions/{institution_id}/students/update")
+def institution_update_student(institution_id: int, payload: Annotated[dict, Body()],
+                               job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    from . import institution_db
+
+    user_email, _ = require_institution_admin(job_agent_session, institution_id)
+    enforce_limit("institution_invite", user_email)
+    if not institution_db.update_student(institution_id, str(payload.get("email") or ""), batch=str(payload.get("batch") or ""),
+                                         course=str(payload.get("course") or ""), specialisation=str(payload.get("specialisation") or "")):
+        raise HTTPException(status_code=404, detail="Student not found.")
+    return {"status": "saved"}
+
+
+@app.post("/api/institutions/{institution_id}/students/remove")
+def institution_remove_student(institution_id: int, payload: Annotated[dict, Body()],
+                               job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    from . import institution_db
+
+    require_institution_admin(job_agent_session, institution_id)
+    email = str(payload.get("email") or "")
+    if not institution_db.student(institution_id, email, active_only=False):
+        raise HTTPException(status_code=404, detail="Student not found.")
+    institution_db.remove_member(institution_id, email)
+    return {"status": "removed"}
+
+
+def _report_filters(batch: str, course: str, specialisation: str) -> dict[str, str]:
+    return {"batch": batch[:40], "course": course[:60], "specialisation": specialisation[:60]}
+
+
+@app.get("/api/institutions/{institution_id}/report")
+def institution_report_json(
+    institution_id: int,
+    batch: str = "", course: str = "", specialisation: str = "", group_by: str = "batch",
+    inactive_days: int = Query(default=7, ge=1, le=365),
+    job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE),
+) -> dict:
+    from . import institution_report
+
+    require_institution_admin(job_agent_session, institution_id)
+    return institution_report.build(institution_id, _profile_for_user, filters=_report_filters(batch, course, specialisation),
+                                    group_by=group_by, inactive_days=inactive_days)
+
+
+@app.get("/api/institutions/{institution_id}/report.{fmt}")
+def institution_report_download(
+    institution_id: int, fmt: str,
+    batch: str = "", course: str = "", specialisation: str = "", group_by: str = "batch",
+    inactive_days: int = Query(default=7, ge=1, le=365),
+    job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE),
+) -> Response:
+    from . import institution_report
+
+    user_email, record = require_institution_admin(job_agent_session, institution_id)
+    if fmt not in {"pdf", "xlsx"}:
+        raise HTTPException(status_code=404, detail="Download as PDF or Excel.")
+    report = institution_report.build(institution_id, _profile_for_user, filters=_report_filters(batch, course, specialisation),
+                                      group_by=group_by, inactive_days=inactive_days)
+    name = re.sub(r"[^A-Za-z0-9]+", "-", record["name"]).strip("-")[:40] or "institution"
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    if fmt == "pdf":
+        content, media = institution_report.pdf(report, record["name"]), "application/pdf"
+    else:
+        content, media = institution_report.excel(report, record["name"]), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    metrics.emit("institution_report_downloaded", user_email=user_email, format=fmt, students=report["totals"]["students"])
+    return Response(content, media_type=media, headers={
+        "Content-Disposition": f'attachment; filename="{name}-progress-{stamp}.{fmt}"', "Cache-Control": "no-store"})
+
+
+@app.get("/api/institutions/{institution_id}/student")
+def institution_student_detail(institution_id: int, email: str = "",
+                               job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    import time as _time
+
+    from . import institution_db, institution_report, prep_db
+
+    require_institution_admin(job_agent_session, institution_id)
+    member = next((row for row in institution_db.students(institution_id, status="active") if row["user_email"] == normalize_email(email)), None)
+    if not member:
+        raise HTTPException(status_code=404, detail="This student has not accepted your invitation.")
+    act = institution_db.activity([member["user_email"]]).get(member["user_email"], {})
+    row = institution_report.student_row(member, _profile_for_user(member["user_email"]), act,
+                                         institution_db.last_reminders(institution_id).get(member["user_email"]), _time.time())
+    items = prep_db.outcomes(member["user_email"])
+    return {**row, "outcome_items": [{**item, "ts": datetime.fromtimestamp(float(item["ts"]), tz=timezone.utc).isoformat()} for item in items]}
+
+
+def _active_student_or_404(institution_id: int, email: str) -> str:
+    from . import institution_db
+
+    if not institution_db.student(institution_id, email):
+        raise HTTPException(status_code=404, detail="This student has not accepted your invitation.")
+    return normalize_email(email)
+
+
+@app.post("/api/institutions/{institution_id}/outcomes")
+def institution_add_outcome(institution_id: int, payload: Annotated[dict, Body()],
+                            job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    """The placement team records an offer or placement for a student. It is confirmed by definition."""
+    from . import prep_db
+
+    user_email, _ = require_institution_admin(job_agent_session, institution_id)
+    enforce_limit("feedback", user_email)
+    student_email = _active_student_or_404(institution_id, str(payload.get("email") or ""))
+    kind = str(payload.get("kind") or "").strip().lower()
+    company = " ".join(str(payload.get("company") or "").split())[:80]
+    happened_on = str(payload.get("happened_on") or "")[:10]
+    if kind not in prep_db.OUTCOME_KINDS:
+        raise HTTPException(status_code=400, detail="Choose application, interview, offer or placed.")
+    if not company:
+        raise HTTPException(status_code=400, detail="Enter the company.")
+    if happened_on and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", happened_on):
+        raise HTTPException(status_code=400, detail="Use a date like 2026-12-28.")
+    prep_db.add_outcome(student_email, kind=kind, company=company, role=" ".join(str(payload.get("role") or "").split())[:80],
+                        happened_on=happened_on, note=str(payload.get("note") or "")[:300], entered_by="placement",
+                        status="confirmed", confirmed_by=user_email)
+    ops_db.audit(student_email, "outcome_added_by_placement_team", actor=user_email, detail={"kind": kind, "company": company})
+    return {"status": "saved"}
+
+
+@app.post("/api/institutions/{institution_id}/outcomes/{outcome_id}/status")
+def institution_outcome_status(institution_id: int, outcome_id: int, payload: Annotated[dict, Body()],
+                               job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    from . import prep_db
+
+    user_email, _ = require_institution_admin(job_agent_session, institution_id)
+    student_email = _active_student_or_404(institution_id, str(payload.get("email") or ""))
+    status = str(payload.get("status") or "")
+    if status not in prep_db.OUTCOME_STATUSES:
+        raise HTTPException(status_code=400, detail="Status must be confirmed or unconfirmed.")
+    if not prep_db.set_outcome_status(student_email, outcome_id, status, user_email):
+        raise HTTPException(status_code=404, detail="Entry not found.")
+    ops_db.audit(student_email, f"outcome_{status}", actor=user_email, detail={"id": outcome_id})
+    return {"status": status}
+
+
+@app.get("/api/institutions/{institution_id}/jds")
+def institution_list_jds(institution_id: int, job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    from . import institution_db
+
+    require_institution_admin(job_agent_session, institution_id)
+    copies = institution_db.copies(institution_id)
+    return {"items": [{
+        "id": jd["id"], "company": jd.get("company") or "", "title": jd.get("title") or "", "batches": jd.get("batches") or [],
+        "file_name": jd.get("file_name") or "", "shared_with": sum(1 for item in copies if item["institution_jd_id"] == jd["id"]),
+        "created_at": datetime.fromtimestamp(float(jd["ts"]), tz=timezone.utc).isoformat(),
+    } for jd in institution_db.shared_jds(institution_id)], "options": institution_db.batches(institution_id)}
+
+
+@app.post("/api/institutions/{institution_id}/jds")
+async def institution_share_jd(
+    institution_id: int,
+    background_tasks: BackgroundTasks,
+    file: Annotated[UploadFile | None, File()] = None,
+    text: Annotated[str, Form()] = "",
+    company: Annotated[str, Form()] = "",
+    title: Annotated[str, Form()] = "",
+    batches: Annotated[str, Form()] = "",
+    job_agent_session: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+) -> dict:
+    """Upload a job description once and share it with all students or chosen batches."""
+    from . import institution_db
+    from .job_prep import guess_company, guess_title
+
+    user_email, _ = require_institution_admin(job_agent_session, institution_id)
+    enforce_limit("institution_jd", user_email)
+    description, file_name = await _read_job_description_input(file, text)
+    if len(institution_db.shared_jds(institution_id)) >= institution_db.MAX_SHARED_JDS:
+        raise HTTPException(status_code=409, detail=f"You can share up to {institution_db.MAX_SHARED_JDS} job descriptions. Delete an old one first.")
+    try:
+        chosen = [str(item)[:40] for item in json.loads(batches or "[]") if str(item).strip()]
+    except (ValueError, TypeError):
+        chosen = []
+    jd_id = institution_db.save_shared_jd(
+        institution_id, company=" ".join(company.split())[:80] or guess_company(description),
+        title=" ".join(title.split())[:80] or guess_title(description), description=description, file_name=file_name,
+        batches_=chosen, created_by=user_email,
+    )
+    targets = _jd_targets(institution_id, chosen)
+    background_tasks.add_task(_share_jd_with_students, institution_id, jd_id, targets)
+    metrics.emit("institution_jd_shared", user_email=user_email, students=len(targets), uploaded=bool(file_name))
+    return {"id": jd_id, "students": len(targets)}
+
+
+@app.delete("/api/institutions/{institution_id}/jds/{jd_id}")
+def institution_delete_jd(institution_id: int, jd_id: int, job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    from . import institution_db
+
+    require_institution_admin(job_agent_session, institution_id)
+    if not institution_db.delete_shared_jd(institution_id, jd_id):
+        raise HTTPException(status_code=404, detail="Job description not found.")
+    return {"status": "deleted"}
+
+
+def _send_reminders(institution_name: str, emails: list[str], message: str, base_url: str) -> None:
+    for email in emails:
+        _send_notice_email(email, f"A reminder from {institution_name}'s placement team",
+                           f"{message}\n\nSign in at {base_url} to continue.")
+
+
+@app.post("/api/institutions/{institution_id}/reminders")
+def institution_send_reminders(institution_id: int, request: Request, background_tasks: BackgroundTasks, payload: Annotated[dict, Body()],
+                               job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    """Remind chosen students. They see it on their dashboard; it is also emailed when email is set up."""
+    import time as _time
+
+    from . import institution_db
+
+    user_email, record = require_institution_admin(job_agent_session, institution_id)
+    enforce_limit("institution_reminder", user_email)
+    message = " ".join(str(payload.get("message") or "").split())[:500] or DEFAULT_REMINDER
+    active = {row["user_email"] for row in institution_db.students(institution_id, status="active")}
+    wanted = [normalize_email(str(item)) for item in (payload.get("emails") or [])][:institution_db.MAX_INVITES_PER_LIST]
+    last = institution_db.last_reminders(institution_id)
+    now = _time.time()
+    sent, recent = [], []
+    for email in dict.fromkeys(wanted):
+        if email not in active:
+            continue
+        if now - last.get(email, 0) < REMINDER_GAP_SECONDS:
+            recent.append(email)
+            continue
+        sent.append(email)
+    emailed = _email_configured()
+    for email in sent:
+        institution_db.add_reminder(institution_id, email, message, user_email, emailed)
+    if emailed and sent:
+        background_tasks.add_task(_send_reminders, record["name"], sent, message, str(request.base_url).rstrip("/"))
+    metrics.emit("institution_reminders_sent", user_email=user_email, sent=len(sent), skipped=len(recent))
+    return {"sent": len(sent), "skipped_recent": recent, "emailed": emailed}
+
+
+# ---- the student's side
+@app.get("/api/institution/membership")
+def my_institution_membership(job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    import time as _time
+
+    from . import institution_db
+
+    user_email = require_user(job_agent_session)
+    items = [item for item in institution_db.memberships(user_email) if item["status"] in {"invited", "active"}]
+    active = next((item for item in items if item["status"] == "active"), None)
+    reminder = institution_db.latest_reminder_for(user_email, _time.time() - 14 * 24 * 60 * 60) if active else None
+    return {
+        "items": [{"id": item["institution_id"], "name": item["name"], "status": item["status"], "batch": item.get("batch") or "",
+                   "course": item.get("course") or "", "specialisation": item.get("specialisation") or ""} for item in items],
+        "shared": list(institution_db.SHARED_WITH_INSTITUTION),
+        "not_shared": list(institution_db.NOT_SHARED),
+        "reminder": {"from": reminder["name"], "message": reminder["message"],
+                     "at": datetime.fromtimestamp(float(reminder["ts"]), tz=timezone.utc).isoformat()} if reminder else None,
+    }
+
+
+@app.post("/api/institution/membership/{institution_id}/respond")
+def respond_to_institution(institution_id: int, background_tasks: BackgroundTasks, payload: Annotated[dict, Body()],
+                           job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    from . import institution_db
+
+    user_email = require_user(job_agent_session)
+    accept = bool(payload.get("accept"))
+    try:
+        result = institution_db.respond(user_email, institution_id, accept)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    ops_db.audit(user_email, "institution_sharing_started" if accept else "institution_invitation_declined",
+                 detail={"institution": institution_id})
+    if accept:
+        member = institution_db.student(institution_id, user_email) or {}
+        background_tasks.add_task(_share_existing_jds, institution_id, normalize_email(user_email), member.get("batch") or "")
+    return result
+
+
+@app.post("/api/institution/membership/{institution_id}/leave")
+def leave_institution(institution_id: int, job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    from . import institution_db
+
+    user_email = require_user(job_agent_session)
+    if not institution_db.leave(user_email, institution_id):
+        raise HTTPException(status_code=404, detail="You are not sharing with this institution.")
+    ops_db.audit(user_email, "institution_sharing_stopped", detail={"institution": institution_id})
+    return {"status": "left"}
+
+
+@app.get("/api/progress/summary")
+def progress_summary(job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    """The student's own summary: profile completion, first vs latest scores, applications and offers."""
+    from .student_report import build_summary
+
+    user_email = require_user(job_agent_session)
+    return build_summary(user_email, _profile_for_user(user_email))
+
+
+@app.post("/api/progress/outcomes")
+def add_progress_outcome(payload: Annotated[dict, Body()], job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    """A student records an application, interview call, offer or placement. It stays unconfirmed
+    until the placement team confirms it."""
+    from . import prep_db
+    from .student_report import outcome_summary
+
+    user_email = require_user(job_agent_session)
+    enforce_limit("feedback", user_email)
+    kind = str(payload.get("kind") or "").strip().lower()
+    company = " ".join(str(payload.get("company") or "").split())[:80]
+    if kind not in prep_db.OUTCOME_KINDS:
+        raise HTTPException(status_code=400, detail="Choose application, interview, offer or placed.")
+    if not company:
+        raise HTTPException(status_code=400, detail="Enter the company.")
+    happened_on = str(payload.get("happened_on") or "")[:10]
+    if happened_on and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", happened_on):
+        raise HTTPException(status_code=400, detail="Use a date like 2026-12-28.")
+    prep_db.add_outcome(user_email, kind=kind, company=company, role=" ".join(str(payload.get("role") or "").split())[:80],
+                        happened_on=happened_on, note=str(payload.get("note") or "")[:300])
+    metrics.emit("career_outcome_added", user_email=user_email, kind=kind)
+    return outcome_summary(user_email)
+
+
+@app.delete("/api/progress/outcomes/{item_id}")
+def remove_progress_outcome(item_id: int, job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    from . import prep_db
+    from .student_report import outcome_summary
+
+    user_email = require_user(job_agent_session)
+    if not prep_db.delete_outcome(user_email, item_id):
+        raise HTTPException(status_code=404, detail="Entry not found.")
+    return outcome_summary(user_email)
+
+
 @app.get("/api/progress/report")
 def progress_report(
     period: str = Query(default="weekly"),
@@ -1487,6 +2486,8 @@ async def run_now(
     skills: Annotated[str, Form()] = "",
     experience_years: Annotated[str, Form()] = "",
     job_description: Annotated[str, Form()] = "",
+    job_area: Annotated[str, Form()] = "",
+    job_area_other: Annotated[str, Form()] = "",
     application_mode: Annotated[str, Form()] = "draft",
     max_jobs_per_portal: Annotated[int, Form()] = 15,
     daily_at: Annotated[str, Form()] = "",
@@ -1511,6 +2512,7 @@ async def run_now(
         skills=skills,
         experience_years=years,
         job_description=job_description,
+        job_area=job_area_other if job_area == "Other" and job_area_other.strip() else job_area,
         application_mode=application_mode,
         max_jobs_per_portal=max_jobs_per_portal,
     ))
@@ -1558,6 +2560,8 @@ async def start_scheduler(
     skills: Annotated[str, Form()] = "",
     experience_years: Annotated[str, Form()] = "",
     job_description: Annotated[str, Form()] = "",
+    job_area: Annotated[str, Form()] = "",
+    job_area_other: Annotated[str, Form()] = "",
     application_mode: Annotated[str, Form()] = "draft",
     max_jobs_per_portal: Annotated[int, Form()] = 15,
     daily_at: Annotated[str, Form()] = "",
@@ -1583,6 +2587,7 @@ async def start_scheduler(
         skills=skills,
         experience_years=years,
         job_description=job_description,
+        job_area=job_area_other if job_area == "Other" and job_area_other.strip() else job_area,
         application_mode=application_mode,
         max_jobs_per_portal=max_jobs_per_portal,
     ))
@@ -1693,7 +2698,9 @@ def run_agent(resume_path: str, config: AppConfig, trigger: str = "manual", user
             previous = _previous_leads(user_email)
             if previous:
                 result["previous_leads"] = previous
+        result["new_since_last_run"] = _new_since_last_run(user_email, result["jobs"])
         run_id = record_run(user_email, result)
+        _record_resume_baseline(user_email, report.score)
         result["run_id"] = run_id
         saved_profile = user_profile(user_email) or {}
         queued = approvals.queue_applications(
@@ -1705,6 +2712,36 @@ def run_agent(resume_path: str, config: AppConfig, trigger: str = "manual", user
         metrics.run_completed(user_email, result, duration_s=time.monotonic() - started)
         return _client_run_payload(result, run_id)
     return result
+
+
+def _new_since_last_run(user_email: str, jobs: list[dict]) -> dict:
+    """How many of this run's leads the previous run with leads did not have (by posting link or id)."""
+    def key(job: dict) -> str:
+        return str(job.get("url") or f"{job.get('portal')}:{job.get('source_id')}").strip().lower()
+
+    for run in latest_runs(user_email, limit=10):
+        earlier = (run.get("payload") or {}).get("jobs") or []
+        if earlier:
+            seen = {key(job) for job in earlier if isinstance(job, dict)}
+            fresh = [job for job in jobs if key(job) not in seen]
+            return {"jobs": len(fresh), "strong": sum(int(job.get("match_score") or 0) >= 70 for job in fresh),
+                    "compared_with": run.get("generated_at") or ""}
+    return {"jobs": len(jobs), "strong": sum(int(job.get("match_score") or 0) >= 70 for job in jobs), "compared_with": ""}
+
+
+def _record_resume_baseline(user_email: str, score: object) -> None:
+    """Keep the student's first ATS score, so the report can show before and after."""
+    _record_baseline(user_email, "resume_score", score, "first run")
+
+
+def _record_baseline(user_email: str, metric: str, value: object, source: str) -> None:
+    """Starting scores are saved from day one; only the first of each kind is kept."""
+    from . import prep_db
+
+    try:
+        prep_db.record_baseline(user_email, metric, float(value or 0), source)
+    except Exception:  # never fail a run, test or interview over the report's baseline
+        pass
 
 
 def _previous_leads(user_email: str) -> dict | None:
@@ -2371,6 +3408,7 @@ def _profile_for_user(user_email: str) -> dict:
         "skills": "",
         "experience_years": 0,
         "job_description": "",
+        "job_area": "",
         "max_jobs_per_portal": 15,
         "application_mode": "draft",
         "daily_at": "",
@@ -2394,6 +3432,7 @@ def _profile_view(payload: dict, stored: dict) -> dict:
         "skills": ", ".join(profile.get("skills") or ()),
         "experience_years": max(0.0, float(profile.get("experience_years", 0) or 0)),
         "job_description": str(profile.get("job_description", "") or ""),
+        "job_area": str(profile.get("job_area", "") or ""),
         "max_jobs_per_portal": int(search.get("max_jobs_per_portal", 15)),
         "application_mode": application.get("mode", "draft"),
         "resume_name": stored.get("resume_name") or Path(stored.get("resume_path") or "").name,
@@ -2465,9 +3504,16 @@ def _client_run_payload(payload: dict, run_id: int) -> dict:
 
 
 def _mock_test_candidate_jobs(user_email: str, run_limit: int = 3) -> list[tuple[int, dict]]:
-    """Jobs from the user's recent runs, newest first and de-duplicated."""
+    """The user's job descriptions first, then jobs from recent runs, newest first and de-duplicated."""
+    from . import prep_db
+    from .job_prep import as_job
+
     seen: set[str] = set()
     jobs: list[tuple[int, dict]] = []
+    for record in prep_db.job_descriptions(user_email, limit=10):
+        job = as_job(record)
+        seen.add(_mock_test_job_id(job))
+        jobs.append((0, job))
     for run in latest_runs(user_email, limit=run_limit):
         run_id = int(run.get("payload_run_id") or run.get("id") or 0)
         for job in (run.get("payload") or {}).get("jobs") or []:
@@ -2490,6 +3536,14 @@ def _mock_test_job_id(job: dict) -> str:
 def _mock_test_job(user_email: str, job_id: str, run_id: int | None) -> dict | None:
     if not job_id:
         return None
+    from .job_prep import as_job, record_id_from_job_id
+
+    description_id = record_id_from_job_id(job_id)
+    if description_id is not None:
+        from . import prep_db
+
+        record = prep_db.job_description(user_email, description_id)
+        return as_job(record) if record else None
     if run_id:
         run = run_for_user(user_email, int(run_id))
         for job in ((run or {}).get("payload") or {}).get("jobs") or []:
@@ -2503,7 +3557,8 @@ def _mock_test_job_summary(job: dict, run_id: int) -> dict:
     return {
         "job_id": _mock_test_job_id(job),
         "run_id": run_id,
-        "title": job.get("title") or "",
+        # Practice for a pasted or uploaded JD is labelled so students can find it.
+        "title": f"{job.get('title') or 'Role'} (job description)" if job.get("portal") == "jd" else job.get("title") or "",
         "company": job.get("company") or "",
         "location": job.get("location") or "",
         "portal": job.get("portal") or "",
@@ -2595,8 +3650,10 @@ def _mock_interview_payload(profile: dict, latest_payload: dict | None = None) -
     roles = roles or tuple(latest_payload.get("ats_report", {}).get("target_roles") or ()) or ("Data Engineer",)
     skills = skills or ("Python", "SQL", "Spark", "AWS")
     level = interview_level(float(profile.get("experience_years") or 0), roles[0] if roles else "")
-    questions = _mock_interview_questions_for(roles, skills, level)
+    area = str(profile.get("job_area") or "")
+    questions = _mock_interview_questions_for(roles, skills, level, area)
     return {
+        "job_area": area,
         "roles": roles,
         "skills": skills,
         "level": level,
@@ -2615,7 +3672,7 @@ def _job_interview_payload(job: dict, base: dict) -> dict:
     required = job.get("required_experience")
     years = float(required) if isinstance(required, (int, float)) else float(base.get("experience_years") or 0)
     level = interview_level(years, focus["title"])
-    groups = _mock_interview_questions_for(roles, skills, level)
+    groups = _mock_interview_questions_for(roles, skills, level, str(base.get("job_area") or ""))
     job_fit_group = build_job_fit_group(focus)
     return {
         "roles": roles,
@@ -2639,8 +3696,8 @@ def _job_interview_payload(job: dict, base: dict) -> dict:
     }
 
 
-def _mock_interview_questions_for(roles: tuple[str, ...], skills: tuple[str, ...], level: str = "mid") -> list[dict]:
-    return build_question_groups(roles, skills, level)
+def _mock_interview_questions_for(roles: tuple[str, ...], skills: tuple[str, ...], level: str = "mid", area: str = "") -> list[dict]:
+    return build_question_groups(roles, skills, level, area)
 
 
 def _interview_mode_for_limit(limit: int) -> str:
@@ -2807,7 +3864,10 @@ def build_config_from_form(
     max_jobs_per_portal: int,
     experience_years: float = 0,
     job_description: str = "",
+    job_area: str = "",
 ) -> AppConfig:
+    from .job_areas import clean_area
+
     if application_mode not in {"draft", "email"}:
         raise HTTPException(status_code=400, detail="application_mode must be draft or email.")
     return AppConfig(
@@ -2822,6 +3882,7 @@ def build_config_from_form(
             skills=_split_csv(skills),
             experience_years=max(0.0, min(float(experience_years or 0), 50.0)),
             job_description=job_description.strip(),
+            job_area=clean_area(job_area),
         ),
         search=SearchConfig(max_jobs_per_portal=max(1, min(max_jobs_per_portal, 50))),
         application=ApplicationConfig(mode=application_mode, data_dir=str(DATA_DIR)),
@@ -2833,6 +3894,24 @@ def build_config_from_form(
             from_email=os.getenv("JOB_AGENT_SMTP_FROM", email.strip()),
         ),
     )
+
+
+def _job_area_other(area: str) -> str:
+    from .job_areas import AREA_NAMES
+
+    return area if area and area not in AREA_NAMES else ""
+
+
+def _job_area_options(area: str) -> str:
+    """<option>s for the Job area select; an area typed under Other selects Other."""
+    from .job_areas import AREA_NAMES, OTHER_AREA
+
+    chosen = OTHER_AREA if _job_area_other(area) else area
+    options = ['<option value="">Choose a job area</option>']
+    for name in AREA_NAMES:
+        selected = " selected" if name == chosen else ""
+        options.append(f'<option value="{_escape_html(name)}"{selected}>{_escape_html(name)}</option>')
+    return "".join(options)
 
 
 def _profile_link(value: str, domain: str, label: str) -> str:
@@ -2918,6 +3997,7 @@ def _config_from_payload(payload: dict) -> AppConfig:
             skills=tuple(profile.get("skills", ())),
             experience_years=max(0.0, float(profile.get("experience_years", 0) or 0)),
             job_description=str(profile.get("job_description", "") or ""),
+            job_area=str(profile.get("job_area", "") or ""),
         ),
         search=SearchConfig(
             max_jobs_per_portal=int(search.get("max_jobs_per_portal", 15)),
@@ -3027,6 +4107,7 @@ def _login_page() -> str:
         <p id="status" class="auth-status" role="status" aria-live="polite"></p>
         <hr class="divider" style="margin:4px 0">
         <a href="/register">New here? Create an account</a>
+        <a class="faint" href="/institutions/request">Placement team? Request an account</a>
         <a class="faint" href="/privacy">Privacy notice</a>
 """
     script = r"""
@@ -4721,6 +5802,7 @@ def _page(user_email: str, profile: dict) -> str:
     other_sources = [name for name in sources if name not in {"LinkedIn", "Naukri"}]
     body = """
   <section data-view="overview" aria-labelledby="overview-greeting">
+    <div id="membership-slot" data-membership="notice"></div>
     <div class="hero-band">
       <div class="ring" id="overview-ring" role="img" aria-label="No ATS score yet"><span>–<small>No score yet</small></span></div>
       <div>
@@ -4752,7 +5834,7 @@ def _page(user_email: str, profile: dict) -> str:
   <section data-view="run" hidden aria-label="Run and profile">
     <div class="view-head"><div><h2>Run &amp; profile</h2><p>Run once now, or schedule a daily run.</p></div></div>
     <div class="split-run">
-      <form id="agent-form" class="panel" novalidate data-has-resume="__HAS_RESUME__">
+      <form id="agent-form" class="panel" novalidate autocomplete="off" data-has-resume="__HAS_RESUME__">
         <p class="faint form-note" data-i18n="required-note"><span class="req">*</span> Required</p>
         <fieldset>
           <legend>Resume <span class="req" aria-hidden="true">*</span></legend>
@@ -4774,17 +5856,21 @@ def _page(user_email: str, profile: dict) -> str:
         <fieldset>
           <legend>Your details</legend>
           <div class="grid-2">
-            <label class="field" for="name"><span class="field-label">Full name <span class="req" aria-hidden="true">*</span></span><input id="name" name="name" autocomplete="name" required data-label="Full name" value="__NAME__"></label>
-            <label class="field" for="phone"><span class="field-label">Phone <span class="req" aria-hidden="true">*</span></span><input id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" required data-label="Phone" placeholder="+91 98765 43210" value="__PHONE__"></label>
+            <label class="field" for="name"><span class="field-label">Full name <span class="req" aria-hidden="true">*</span></span><input id="name" name="name" autocomplete="off" required data-label="Full name" value="__NAME__"></label>
+            <label class="field" for="phone"><span class="field-label">Phone <span class="req" aria-hidden="true">*</span></span><input id="phone" name="phone" type="tel" autocomplete="off" inputmode="tel" required data-label="Phone" placeholder="+91 98765 43210" value="__PHONE__"></label>
           </div>
-          <label class="field" for="email"><span class="field-label">Email <span class="req" aria-hidden="true">*</span></span><input id="email" name="email" type="email" autocomplete="email" maxlength="254" required data-label="Email" value="__PROFILE_EMAIL__"></label>
+          <label class="field" for="email"><span class="field-label">Email <span class="req" aria-hidden="true">*</span></span><input id="email" name="email" type="email" autocomplete="off" maxlength="254" required data-label="Email" value="__PROFILE_EMAIL__"></label>
           <div class="grid-2">
-            <label class="field" for="linkedin_profile_url"><span class="field-label">LinkedIn profile</span> <span class="field-hint">Optional</span><input id="linkedin_profile_url" name="linkedin_profile_url" type="text" inputmode="url" autocomplete="url" placeholder="https://www.linkedin.com/in/your-name" value="__LINKEDIN_PROFILE_URL__"></label>
-            <label class="field" for="naukri_profile_url"><span class="field-label">Naukri profile</span> <span class="field-hint">Optional</span><input id="naukri_profile_url" name="naukri_profile_url" type="text" inputmode="url" autocomplete="url" placeholder="https://www.naukri.com/mnjuser/profile" value="__NAUKRI_PROFILE_URL__"></label>
+            <label class="field" for="linkedin_profile_url"><span class="field-label">LinkedIn profile</span> <span class="field-hint">Optional</span><input id="linkedin_profile_url" name="linkedin_profile_url" type="text" inputmode="url" autocomplete="off" placeholder="https://www.linkedin.com/in/your-name" value="__LINKEDIN_PROFILE_URL__"></label>
+            <label class="field" for="naukri_profile_url"><span class="field-label">Naukri profile</span> <span class="field-hint">Optional</span><input id="naukri_profile_url" name="naukri_profile_url" type="text" inputmode="url" autocomplete="off" placeholder="https://www.naukri.com/mnjuser/profile" value="__NAUKRI_PROFILE_URL__"></label>
           </div>
         </fieldset>
         <fieldset>
           <legend>Job search</legend>
+          <div class="grid-2 area-row">
+            <label class="field" for="job_area"><span class="field-label">Job area</span> <span class="field-hint">Optional</span><select id="job_area" name="job_area" data-label="Job area">__JOB_AREA_OPTIONS__</select></label>
+            <label class="field" for="job_area_other" id="job-area-other-field"__JOB_AREA_OTHER_HIDDEN__><span class="field-label">Your job area</span><input id="job_area_other" name="job_area_other" maxlength="60" autocomplete="off" value="__JOB_AREA_OTHER__"></label>
+          </div>
           <div class="field combo-field" id="role-field">
             <label for="role-input"><span class="field-label">Target roles <span class="req" aria-hidden="true">*</span></span> <span class="field-hint">Up to 8</span></label>
             <div class="combo-picker" id="role-picker">
@@ -4805,16 +5891,17 @@ def _page(user_email: str, profile: dict) -> str:
             <ul class="combo-list" id="location-list" role="listbox" aria-label="Location suggestions" hidden></ul>
             <textarea id="locations" name="locations" rows="2" required data-label="Locations" hidden>__LOCATIONS__</textarea>
           </div>
-          <label class="field" for="skills"><span class="field-label">Skills <span class="req" aria-hidden="true">*</span></span> <span class="field-hint">Comma separated</span><textarea id="skills" name="skills" rows="2" required data-label="Skills">__SKILLS__</textarea></label>
+          <label class="field" for="skills"><span class="field-label">Skills <span class="req" aria-hidden="true">*</span></span> <span class="field-hint">Comma separated</span><textarea id="skills" name="skills" autocomplete="off" rows="2" required data-label="Skills">__SKILLS__</textarea></label>
           <div class="grid-3">
-            <label class="field" for="experience_years"><span class="field-label">Experience (years) <span class="req" aria-hidden="true">*</span></span> <span class="field-hint">0 for freshers</span><input id="experience_years" name="experience_years" type="number" min="0" max="50" step="0.5" inputmode="decimal" required data-label="Experience (years)" value="__EXPERIENCE_YEARS__"></label>
+            <label class="field" for="experience_years"><span class="field-label">Experience (years) <span class="req" aria-hidden="true">*</span></span> <span class="field-hint">0 for freshers</span><input id="experience_years" name="experience_years" autocomplete="off" type="number" min="0" max="50" step="0.5" inputmode="decimal" required data-label="Experience (years)" value="__EXPERIENCE_YEARS__"></label>
             <label class="field" for="max_jobs_per_portal"><span class="field-label">Jobs per source <span class="req" aria-hidden="true">*</span></span><input id="max_jobs_per_portal" name="max_jobs_per_portal" type="number" min="1" max="50" required data-label="Jobs per source" value="__MAX_JOBS__"></label>
             <label class="field" for="application_mode"><span class="field-label">Application mode <span class="req" aria-hidden="true">*</span></span><select id="application_mode" name="application_mode" required data-label="Application mode">__APPLICATION_OPTIONS__</select></label>
           </div>
-          <label class="field" for="job_description"><span class="field-label">Job description</span> <span class="field-hint">Optional. Paste a posting to check your resume against it.</span><textarea id="job_description" name="job_description" rows="5" placeholder="Paste a job description">__JOB_DESCRIPTION__</textarea></label>
+          <label class="field" for="job_description"><span class="field-label">Job description</span> <span class="field-hint">Optional. Paste a posting to check your resume against it.</span><textarea id="job_description" name="job_description" autocomplete="off" rows="5" placeholder="Paste a job description">__JOB_DESCRIPTION__</textarea></label>
         </fieldset>
         <fieldset>
           <legend>Daily run</legend>
+          <p class="form-note">Repeats this search every day at the time you choose and shows only what is new.</p>
           <label class="field field-narrow" for="daily_at"><span class="field-label">Time (IST) <span class="req" aria-hidden="true">*</span></span> <span class="field-hint">Needed only to schedule</span><input id="daily_at" name="daily_at" type="time" data-label="Daily time" value="__DAILY_AT__"></label>
           <input id="daily_timezone" name="daily_timezone" type="hidden" value="Asia/Kolkata">
         </fieldset>
@@ -4853,6 +5940,21 @@ def _page(user_email: str, profile: dict) -> str:
     <div id="jobs-list"></div>
     <div class="btn-row" id="jobs-more" style="justify-content:center"></div>
     <div id="portal-links"></div>
+  </section>
+
+  <section data-view="jd" hidden aria-label="Job description">
+    <div class="view-head"><div><h2>Prepare for a job description</h2><p>Paste the company's job description. We'll tailor your resume and prepare interview questions and a mock test for this role.</p></div></div>
+    <form class="panel jd-form" id="jd-form" novalidate autocomplete="off">
+      <div class="grid-2">
+        <label class="field" for="jd-company"><span class="field-label">Company</span> <span class="field-hint">Optional</span><input id="jd-company" name="company" maxlength="80"></label>
+        <label class="field" for="jd-title"><span class="field-label">Role</span> <span class="field-hint">Optional; read from the description if left empty</span><input id="jd-title" name="title" maxlength="80"></label>
+      </div>
+      <label class="field" for="jd-text"><span class="field-label">Job description</span><textarea id="jd-text" name="text" rows="8" placeholder="Paste the full job description"></textarea></label>
+      <div class="jd-upload"><label class="btn btn-quiet" for="jd-file">Upload PDF or Word</label><input id="jd-file" name="file" type="file" accept=".pdf,.docx,.txt" hidden><span class="faint" id="jd-file-name"></span></div>
+      <p class="fill-status warn" id="jd-error" role="alert" aria-live="polite"></p>
+      <div class="btn-row"><button class="btn btn-primary" id="jd-submit" type="submit">Prepare for this job</button></div>
+    </form>
+    <div id="jd-list" class="jd-list" aria-live="polite"></div>
   </section>
 
   <section data-view="resume" hidden aria-label="Resume and ATS">
@@ -4901,6 +6003,9 @@ def _page(user_email: str, profile: dict) -> str:
         "__SKILLS__": profile.get("skills", ""),
         "__EXPERIENCE_YEARS__": str(profile.get("experience_years", 0)),
         "__JOB_DESCRIPTION__": profile.get("job_description", ""),
+        "__JOB_AREA_OPTIONS__": _job_area_options(profile.get("job_area", "")),
+        "__JOB_AREA_OTHER__": _job_area_other(profile.get("job_area", "")),
+        "__JOB_AREA_OTHER_HIDDEN__": "" if _job_area_other(profile.get("job_area", "")) else " hidden",
         "__MAX_JOBS__": str(profile.get("max_jobs_per_portal") or 20),
         "__DAILY_AT__": profile.get("daily_at", ""),
         "__HAS_RESUME__": "true" if profile.get("resume_name") else "false",
@@ -4917,9 +6022,9 @@ def _page(user_email: str, profile: dict) -> str:
         "__CONSENT_CHECKED__": "checked" if privacy.has_consent(user_email) else "required",
     }
     for token, value in replacements.items():
-        body = body.replace(token, value if token in {"__APPLICATION_OPTIONS__", "__CONSENT_CHECKED__", "__SOURCE_CHIPS__"} else _escape_html(value))
+        body = body.replace(token, value if token in {"__APPLICATION_OPTIONS__", "__CONSENT_CHECKED__", "__SOURCE_CHIPS__", "__JOB_AREA_OPTIONS__", "__JOB_AREA_OTHER_HIDDEN__"} else _escape_html(value))
     actions = '<a class="btn btn-sm btn-primary" href="#run">Run agent</a>'
     return app_shell(
-        "Overview", user_email, body, active="", scripts=("/static/ui/profile_form.js", "/static/ui/dashboard.js"),
+        "Overview", user_email, body, active="", scripts=("/static/ui/profile_form.js", "/static/ui/dashboard.js", "/static/ui/jd.js", "/static/ui/membership.js"),
         is_admin=user_email in ADMIN_EMAILS, actions=actions,
     )

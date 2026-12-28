@@ -16,6 +16,8 @@ class CandidateProfile:
     skills: tuple[str, ...] = ()
     experience_years: float = 0.0
     job_description: str = ""
+    # Broad field ("Consulting", "Secondary Research"); see job_areas.py.
+    job_area: str = ""
 
 
 @dataclass(frozen=True)

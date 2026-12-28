@@ -85,7 +85,9 @@ def test_technical_roles_get_code_questions_and_others_do_not():
     assert sum(item["kind"] == "code" for item in technical) >= round(len(technical) * 0.4)
     hr = build_mock_test({"title": "HR Executive", "description": "Recruitment, onboarding, payroll"}, {}, length="standard", seed="a", allow_llm=False)
     assert hr["coding_count"] == 0
-    assert {item["topic"] for item in hr["questions"]} <= {"aptitude", "reasoning", "verbal"}
+    # HR roles get HR questions plus general ability, never programming topics.
+    topics = {item["topic"] for item in hr["questions"]}
+    assert "hr" in topics and not topics & {"dsa", "python", "sql", "java", "javascript"}
     assert len(hr["questions"]) == 20
 
 

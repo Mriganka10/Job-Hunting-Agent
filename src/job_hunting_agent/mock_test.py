@@ -21,7 +21,8 @@ import re
 from typing import Any
 
 from .llm_client import call_json
-from .mock_test_bank import ROLE_TOPICS, TOPICS as BASE_TOPICS
+from .mock_test_bank import ROLE_TOPICS as BASE_ROLE_TOPICS, TOPICS as BASE_TOPICS
+from .mock_test_business_bank import BUSINESS_ROLE_TOPICS, BUSINESS_STUDY_TIPS, BUSINESS_TOPICS
 from .mock_test_code_bank import CODE_TOPICS
 from .mock_test_general_bank import EXTRA_QUESTIONS, VERBAL_TOPIC
 
@@ -30,6 +31,9 @@ MCQ_TOPICS: dict[str, dict[str, object]] = {
     for name, data in BASE_TOPICS.items()
 }
 MCQ_TOPICS["verbal"] = VERBAL_TOPIC
+MCQ_TOPICS.update(BUSINESS_TOPICS)
+# Business titles go before the last, generic "software/engineer" rule.
+ROLE_TOPICS = (*BASE_ROLE_TOPICS[:-1], *BUSINESS_ROLE_TOPICS, BASE_ROLE_TOPICS[-1])
 TECH_TITLE = re.compile(r"\b(?:developer|engineer|programmer|sde|software|devops|qa|tester|architect|coder|full[\s-]?stack|front[\s-]?end|back[\s-]?end)\b", re.I)
 
 # Topics that exist only as code-reading questions.
@@ -87,6 +91,7 @@ STUDY_TIPS = {
     "reasoning": "Practise series, coding-decoding, blood relations and syllogisms with a timer.",
     "cpp": "Revise pointers and references, integer division, STL containers, virtual functions and object slicing.",
     "verbal": "Practise subject-verb agreement, prepositions (since/for, by/until), active and passive voice and concise writing.",
+    **BUSINESS_STUDY_TIPS,
 }
 
 
@@ -176,7 +181,8 @@ def job_context_text(job: dict[str, Any] | None, profile: dict[str, Any] | None 
         title = str(job.get("title") or "")
         body = " ".join([title, str(job.get("description") or ""), " ".join(map(str, skills))])
         return title, body
-    roles = " ".join(profile_terms(profile.get("target_roles")))
+    # The job area ("Consulting", "Secondary Research") steers topics like a title does.
+    roles = " ".join([str(profile.get("job_area") or ""), *profile_terms(profile.get("target_roles"))]).strip()
     skills = " ".join(profile_terms(profile.get("skills")))
     return roles, f"{roles} {skills}"
 
@@ -357,6 +363,9 @@ def is_technical(title: str, technical: list[tuple[str, float]]) -> bool:
     """A role whose screen includes code: a technical title or programming topics in the job."""
     if not technical:
         return False
+    if all(topic in BUSINESS_TOPICS for topic, _ in technical[:3]):
+        # Financial, supply-chain or research analysts: no code-reading questions.
+        return False
     if TECH_TITLE.search(title) or re.search(r"\b(?:data|analyst|scientist|ml|ai)\b", title, re.I):
         return True
     return any(topic in CODING_TOPICS for topic, _ in technical[:3])
@@ -430,8 +439,15 @@ def build_mock_test(
         wanted = allocation.get(topic, 0) + shortfall
         shortfall = wanted - take(topic, wanted)
     if shortfall:
-        backup = [topic for topic in TOPICS if topic not in ordered_topics and topic not in GENERAL_TOPICS]
-        for topic in ("dsa", "python", "sql", *backup):
+        business = bool(ordered_topics) and all(topic in BUSINESS_TOPICS for topic in ordered_topics)
+        if business:
+            # A business role runs out of its own questions: aptitude, reasoning
+            # and verbal (as real business screens do), then Excel; never programming.
+            order = (*GENERAL_TOPICS, "bi_excel")
+        else:
+            backup = [topic for topic in TOPICS if topic not in ordered_topics and topic not in GENERAL_TOPICS]
+            order = ("dsa", "python", "sql", *backup)
+        for topic in order:
             if shortfall <= 0:
                 break
             shortfall -= take(topic, shortfall)
