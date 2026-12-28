@@ -888,7 +888,8 @@ window.JHA_I18N = {
   "Open the same search on Naukri, Indeed, Foundit and WorkIndia.": "افتح البحث نفسه على Naukri وIndeed وFoundit وWorkIndia.",
   "listings load only in a browser": "لا تظهر الإعلانات إلا في المتصفح",
   "lists jobs in Europe": "يعرض وظائف في أوروبا",
-  "With up to 2 years of experience, a posting that does not state the experience it needs is shown only when it is clearly entry-level, so you only see jobs at your level.": "مع خبرة حتى سنتين، لا يظهر الإعلان الذي لا يذكر الخبرة المطلوبة إلا إذا كان واضحًا أنه لمستوى المبتدئين، لترى الوظائف المناسبة لمستواك فقط."
+  "With up to 2 years of experience, a posting that does not state the experience it needs is shown only when it is clearly entry-level, so you only see jobs at your level.": "مع خبرة حتى سنتين، لا يظهر الإعلان الذي لا يذكر الخبرة المطلوبة إلا إذا كان واضحًا أنه لمستوى المبتدئين، لترى الوظائف المناسبة لمستواك فقط.",
+  "Add your name": "أضف اسمك"
  },
  "patterns": [
   [

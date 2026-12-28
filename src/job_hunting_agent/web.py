@@ -116,16 +116,38 @@ def _approval_error(_: Request, exc: approvals.ApprovalError) -> JSONResponse:
     return JSONResponse({"detail": str(exc)}, status_code=exc.status_code)
 
 
+ACCOUNT_HEADER = "x-jha-account"
+
+
 @app.middleware("http")
 async def _observe_requests(request: Request, call_next):
     started = time.monotonic()
     status = 500
+    session = request.cookies.get(SESSION_COOKIE)
+    claimed = request.headers.get(ACCOUNT_HEADER, "").strip()
+    if claimed and session:
+        # A page opened for one account, still open after someone else signed
+        # in on this browser, must not read or write the new account's data.
+        signed_in = current_user_email(session)
+        if signed_in and normalize_email(claimed) != signed_in:
+            return JSONResponse(
+                {"detail": "This browser is now signed in to a different account. The page will reload."},
+                status_code=409, headers={"X-JHA-Account-Changed": "1", "Cache-Control": "no-store"},
+            )
     try:
         response = await call_next(request)
         status = response.status_code
     finally:
         route = request.scope.get("route")
         metrics.observe_request(getattr(route, "path", "unmatched"), status, time.monotonic() - started)
+    # Pages and data of a signed-in user are never stored by the browser or any
+    # proxy: Back after signing out, or a shared cache, must not show them to
+    # the next person. Endpoints that set their own caching keep it.
+    if session and not request.url.path.startswith("/static/") and "cache-control" not in response.headers:
+        response.headers["Cache-Control"] = "no-store"
+        vary = response.headers.get("Vary", "")
+        if "cookie" not in vary.casefold():
+            response.headers["Vary"] = f"{vary}, Cookie" if vary else "Cookie"
     # Baseline security headers for every page and API response.
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
@@ -4703,6 +4725,7 @@ def _page(user_email: str, profile: dict) -> str:
       <div class="ring" id="overview-ring" role="img" aria-label="No ATS score yet"><span>–<small>No score yet</small></span></div>
       <div>
         <h2 id="overview-greeting">Welcome</h2>
+        <button class="link-button greeting-add-name hidden" id="greeting-add-name" type="button" data-name-open>Add your name</button>
         <p class="lede" id="overview-lede">Upload your resume to see your ATS score and matched jobs.</p>
         <div class="btn-row"><a class="btn btn-primary" id="overview-primary" href="#run">Upload resume</a><a class="btn hidden" id="overview-secondary" href="#jobs">View job leads</a></div>
       </div>
@@ -4846,7 +4869,6 @@ def _page(user_email: str, profile: dict) -> str:
   <dialog class="modal" id="name-dialog" aria-labelledby="name-title">
     <form method="dialog" id="name-form">
       <h2 id="name-title">Your name</h2>
-      <p class="muted" id="name-intro">Shown on your dashboard. It stays the same whichever resume you upload.</p>
       <label class="field" for="account-name"><span class="field-label">Full name</span><input id="account-name" name="account_name" autocomplete="name" maxlength="80" required></label>
       <p class="fill-status warn" id="name-error" role="alert"></p>
       <div class="btn-row" style="justify-content:flex-end;margin-top:14px"><button class="btn btn-quiet" id="name-later" value="later" type="button">Not now</button><button class="btn btn-primary" id="name-save" type="submit">Save</button></div>

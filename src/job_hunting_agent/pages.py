@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from html import escape
 
-ASSET_VERSION = "20261228b"
+ASSET_VERSION = "20261228c"
 # Arabic faces are loaded by unicode-range, so English pages
 # download only the Latin files.
 FONTS_URL = (
@@ -141,9 +141,17 @@ def app_shell(
         account = _nav_link("/privacy", "Privacy &amp; my data", "privacy", active, "privacy")
         if is_admin:
             account += _nav_link("/admin/metrics", "Admin metrics", "admin", active, "admin")
-        initial = escape((user_email[:1] or "?").upper())
+        from .db import account_name
+
+        name = account_name(user_email)
+        initial = escape(((name or user_email)[:1] or "?").upper())
+        who = (
+            f'<b class="user-name" id="sidebar-name">{escape(name)}</b>' if name
+            else '<a class="user-add-name" id="sidebar-add-name" href="/privacy#account-name-form" data-name-open>Add your name</a>'
+        )
         foot = (
-            f'<div class="user-line"><span class="avatar" aria-hidden="true">{initial}</span><span>Signed in as {escape(user_email)}</span></div>'
+            f'<div class="user-line"><span class="avatar" aria-hidden="true" id="sidebar-avatar">{initial}</span>'
+            f'<span class="user-who">{who}<span class="user-email">{escape(user_email)}</span></span></div>'
             '<form method="post" action="/api/auth/logout"><button class="btn btn-quiet" type="submit" style="width:100%;justify-content:flex-start">'
             f'{icon("out")}Sign out</button></form>'
         )
@@ -162,7 +170,9 @@ def app_shell(
     script_tags = "".join(f'<script src="{src}?v={ASSET_VERSION}" defer></script>' for src in scripts)
     return (
         head(title) + extra_head + "</head>"
-        '<body class="ux"><a class="skip-link" href="#content">Skip to content</a>'
+        + ('<body class="ux"' + (f' data-jha-account="{escape(user_email)}"' if signed_in else "") + '>')
+        + (f'<script src="/static/ui/account_guard.js?v={ASSET_VERSION}"></script>' if signed_in else "")
+        + '<a class="skip-link" href="#content">Skip to content</a>'
         '<div class="shell">'
         '<aside class="sidebar" id="sidebar" aria-label="Main navigation">'
         f'<a class="brand" href="/" aria-label="Job Hunting Agent home"><span class="brand-mark">{BRAND_MARK}</span>{BRAND_NAME}</a>'
@@ -191,6 +201,8 @@ def practice_nav(active: str, user_email: str) -> str:
     return (
         f'<link rel="stylesheet" href="{FONTS_URL}">'
         f'<link rel="stylesheet" href="/static/ui/app.css?v={ASSET_VERSION}">'
+        f'<span hidden data-jha-account="{escape(user_email)}"></span>'
+        f'<script src="/static/ui/account_guard.js?v={ASSET_VERSION}"></script>'
         '<nav class="ux-nav" aria-label="Main navigation">'
         f'<a class="ux-nav-brand" href="/">{BRAND_MARK}Job Hunting Agent</a>'
         f'{items}<span class="ux-nav-end">{language_picker("ux-nav-lang")}<span style="color:#cfe6e4;font-weight:500">{escape(user_email)}</span>'
@@ -486,6 +498,10 @@ _PRIVACY_SCRIPT = _ESCAPE_JS + r"""
           if (!response.ok) throw new Error(data.detail || 'Could not save your name.');
           nameInput.value = data.account_name;
           nameStatus.textContent = 'Saved.';
+          const add = document.getElementById('sidebar-add-name');
+          const shown = document.getElementById('sidebar-name');
+          if (add) { const b = document.createElement('b'); b.className = 'user-name'; b.id = 'sidebar-name'; b.textContent = data.account_name; add.replaceWith(b); }
+          else if (shown) shown.textContent = data.account_name;
         } catch (error) {
           nameStatus.textContent = error.message;
         }
