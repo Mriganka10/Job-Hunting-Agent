@@ -1,7 +1,7 @@
 """Pages stay tied to the account they were opened for, and are never cached."""
 import uuid
 
-from test_web import authenticated_client
+from tests.test_web import authenticated_client
 
 
 def test_request_from_a_page_opened_for_another_account_is_refused():
