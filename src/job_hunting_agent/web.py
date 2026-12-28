@@ -7,6 +7,8 @@ import base64
 import json
 from html import escape as html_escape
 import os
+import contextvars
+import logging
 import re
 import secrets
 import smtplib
@@ -78,10 +80,13 @@ from .resume_builder import write_base_resume, write_tailored_resume
 from .resume_validation import change_summary
 from .scheduler_backend import delete_user_schedule, upsert_user_schedule, uses_eventbridge_scheduler
 from .storage import StoredObject, download_file, mirror_artifacts, presigned_download_url, upload_file
-from . import approvals, metrics, ops_db, privacy, proctor, quotas
+from . import approvals, llm_client, metrics, ops_db, privacy, proctor, quotas
 from .guardrails import RateLimited, enforce as enforce_limit
 from .quotas import QuotaExceeded
 from .llm_client import start_run_budget
+
+# In the web app every AI call that sends a student's CV or answers needs that student's AI consent.
+llm_client.ALLOW_ANONYMOUS = False
 from fastapi.responses import JSONResponse
 
 app = FastAPI(title="Job Hunting Agent")
@@ -134,10 +139,13 @@ async def _observe_requests(request: Request, call_next):
                 {"detail": "This browser is now signed in to a different account. The page will reload."},
                 status_code=409, headers={"X-JHA-Account-Changed": "1", "Cache-Control": "no-store"},
             )
+    # AI calls made while serving this request belong to this user (spend caps and AI consent).
+    ai_user = llm_client.CURRENT_USER.set(current_user_email(session) or "" if session else "")
     try:
         response = await call_next(request)
         status = response.status_code
     finally:
+        llm_client.CURRENT_USER.reset(ai_user)
         route = request.scope.get("route")
         metrics.observe_request(getattr(route, "path", "unmatched"), status, time.monotonic() - started)
     # Pages and data of a signed-in user are never stored by the browser or any
@@ -1195,6 +1203,10 @@ def approve_application(item_id: int, payload: Annotated[dict, Body()], job_agen
         body=str(body) if body is not None else None,
         confirmed=payload.get("confirm") is True,
     )
+    # The email goes out after the undo window with the job-specific resume attached; start it now if needed.
+    stored = ops_db.outbox_item(user_email, item_id) or {}
+    if stored.get("job_key"):
+        _ensure_tailored_resume(user_email, stored.get("run_id"), str(stored["job_key"]))
     return {"item": item, **{key: value for key, value in approvals.overview(user_email).items() if key != "items"}}
 
 
@@ -2402,6 +2414,270 @@ def leave_institution(institution_id: int, job_agent_session: str | None = Cooki
     return {"status": "left"}
 
 
+# ------------------------------------------------------------ AI features (OpenAI gpt-6-luna, Perplexity)
+AI_CONSENT_MESSAGE = "Allow AI features first: your CV and answers are sent to the AI provider only with your permission."
+AI_PROVIDERS_TEXT = "OpenAI (writing, scoring, practice and job search) and Perplexity (company research)"
+
+
+def _ai_ready(group: str, *, personal: bool, user_email: str) -> None:
+    """Raise a clear error when an AI feature cannot run for this student."""
+    if not llm_client.enabled_for(group):
+        raise HTTPException(status_code=503, detail="AI features are not set up on this server yet.")
+    if personal and not llm_client.consent_allows(user_email):
+        raise HTTPException(status_code=428, detail=AI_CONSENT_MESSAGE)
+
+
+@app.get("/api/ai-consent")
+def get_ai_consent(job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    from .ai_search import research_provider
+
+    user_email = require_user(job_agent_session)
+    return {**ops_db.ai_consent_status(user_email), "available": llm_client.enabled_for(""),
+            "company_research": bool(research_provider()), "providers": AI_PROVIDERS_TEXT}
+
+
+@app.post("/api/ai-consent")
+def set_ai_consent(payload: Annotated[dict, Body()], job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    user_email = require_user(job_agent_session)
+    given = bool(payload.get("given"))
+    ops_db.set_ai_consent(user_email, given)
+    ops_db.audit(user_email, "ai_consent_given" if given else "ai_consent_withdrawn")
+    return ops_db.ai_consent_status(user_email)
+
+
+def _job_for_ai(user_email: str, job_id: str, run_id: int | None) -> dict:
+    job = _mock_test_job(user_email, str(job_id or "")[:300], run_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found. Open it from your job leads or job descriptions.")
+    return job
+
+
+@app.get("/api/company-research")
+def company_research_endpoint(
+    job_id: str = "", run_id: int | None = None, company: str = "", refresh: bool = False,
+    job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE),
+) -> dict:
+    """News, funding, products, leadership and hiring trends for a lead's company (shared cache, 7 days)."""
+    from .ai_search import company_research, research_provider
+
+    user_email = require_user(job_agent_session)
+    if not research_provider():
+        raise HTTPException(status_code=503, detail="Company research is not set up on this server yet.")
+    job = _job_for_ai(user_email, job_id, run_id) if job_id else {"company": company, "title": "", "location": ""}
+    name = " ".join(str(job.get("company") or "").split())
+    if not name or name.casefold() in {"confidential", "company confidential", "not disclosed"}:
+        raise HTTPException(status_code=400, detail="This posting does not name the company.")
+    enforce_limit("company_research", user_email)
+    result = company_research(name, str(job.get("title") or ""), str(job.get("location") or ""), refresh=bool(refresh))
+    if not result:
+        raise HTTPException(status_code=502, detail="Company research is unavailable right now. Try again in a few minutes.")
+    return result
+
+
+_HOME_CITY = re.compile(r"\b([A-Z][A-Za-z .-]{2,30}),\s*(?:India|IN|[A-Z][a-z]+ Pradesh|West Bengal|Maharashtra|Karnataka|Haryana|Delhi|Tamil Nadu|Telangana|Gujarat|Kerala|Rajasthan|Odisha|Punjab|Bihar)\b")
+
+
+def _cover_letter_inputs(user_email: str, job_id: str, run_id: int | None, job: dict) -> dict:
+    """The job-specific resume for this role (as text) plus the original CV and the student's contact lines."""
+    profile = _profile_for_user(user_email)
+    _, cv_text = _candidate_evidence(user_email)
+    if not cv_text.strip():
+        raise HTTPException(status_code=409, detail="Upload your resume on Run & profile first.")
+    tailored = _tailored_resume_text_for(user_email, job_id, run_id, job)
+    home = _HOME_CITY.search(cv_text[:600])  # the city in the CV header, e.g. "Gurgaon, India"
+    candidate = {"name": str(profile.get("name") or ""), "city": home.group(1).strip() if home else "",
+                 "phone": str(profile.get("phone") or ""), "email": str(profile.get("email") or user_email),
+                 "linkedin": str(profile.get("linkedin_profile_url") or "")}
+    return {"cv_text": tailored or cv_text, "original_cv": cv_text, "candidate": candidate,
+            "based_on": "tailored" if tailored else "cv"}
+
+
+def _tailored_resume_text_for(user_email: str, job_id: str, run_id: int | None, job: dict) -> str:
+    """Same content as the job-specific resume the student downloads for this job; "" when it cannot be built."""
+    from .resume_builder import tailored_resume_text
+
+    try:
+        if str(job.get("portal") or "") == "jd":
+            resume, report, config, _ = _jd_document_inputs(user_email)
+        else:
+            run = run_for_user(user_email, int(run_id)) if run_id else None
+            if not run or not any(_mock_test_job_id(item) == job_id for item in (run.get("payload") or {}).get("jobs") or []):
+                found = next((rid for rid, item in _mock_test_candidate_jobs(user_email) if rid and _mock_test_job_id(item) == job_id), None)
+                run = run_for_user(user_email, int(found)) if found else None
+            if not run:
+                return ""
+            resume, report, config, _ = _document_inputs(run.get("payload") or {})
+        known = set(JobLead.__dataclass_fields__)
+        lead = _job_from_payload({key: value for key, value in job.items() if key in known})
+        return tailored_resume_text(resume, report, config.profile, lead)
+    except Exception as exc:  # the original CV is used instead
+        logging.getLogger(__name__).info("Tailored resume text unavailable for a cover letter (%s)", type(exc).__name__)
+        return ""
+
+
+@app.get("/api/cover-letters")
+def get_cover_letter(job_id: str = "", job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    from . import ai_store
+
+    user_email = require_user(job_agent_session)
+    saved = ai_store.result(user_email, "cover_letter", str(job_id)[:300])
+    return {"letter": saved, "ai": {**ops_db.ai_consent_status(user_email), "available": llm_client.enabled_for("resume")}}
+
+
+@app.post("/api/cover-letters")
+def create_cover_letter(payload: Annotated[dict, Body()], job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    """Write a cover letter for one job from the student's CV and notes (Sameer's brief), then check it."""
+    from . import ai_store
+    from .ai_search import company_research, research_provider
+    from .ai_writing import TONES, cover_letter
+
+    user_email = require_user(job_agent_session)
+    _ai_ready("resume", personal=True, user_email=user_email)
+    enforce_limit("cover_letter", user_email)
+    job_id = str(payload.get("job_id") or "")[:300]
+    job = _job_for_ai(user_email, job_id, payload.get("run_id"))
+    inputs = _cover_letter_inputs(user_email, job_id, payload.get("run_id"), job)
+    tone = str(payload.get("tone") or "formal") if str(payload.get("tone") or "formal") in TONES else "formal"
+    language = " ".join(str(payload.get("language") or "English").split())[:30] or "English"
+    notes = str(payload.get("candidate_notes") or "").strip()[:3000]
+    company_notes = str(payload.get("company_notes") or "").strip()[:3000]
+    if payload.get("use_company_research") and not company_notes and research_provider():
+        research = company_research(str(job.get("company") or ""), str(job.get("title") or ""), str(job.get("location") or ""))
+        if research:
+            facts = research["research"]
+            company_notes = "\n".join([facts.get("summary", ""), *facts.get("products", [])[:3], *facts.get("recent_news", [])[:3]]).strip()[:3000]
+    result = cover_letter(
+        cv_text=inputs["cv_text"], job_description=str(job.get("description") or ""), company_name=str(job.get("company") or ""),
+        job_title=str(job.get("title") or ""), hiring_manager=" ".join(str(payload.get("hiring_manager") or "").split())[:80],
+        company_notes=company_notes, candidate_notes=notes, tone=tone, language=language, candidate=inputs["candidate"],
+        extra_sources=(inputs["original_cv"],),
+    )
+    if not result:
+        raise HTTPException(status_code=502, detail="The cover letter could not be written right now. Try again in a minute.")
+    saved = {**result, "job_id": job_id, "job_title": job.get("title") or "", "company": job.get("company") or "",
+             "based_on": inputs["based_on"],
+             "hiring_manager": payload.get("hiring_manager") or "", "candidate_notes": notes, "company_notes": company_notes}
+    ai_store.save_result(user_email, "cover_letter", job_id, saved)
+    metrics.emit("cover_letter_written", user_email=user_email, words=result["word_count"], checks=len(result["checks"]))
+    return saved
+
+
+@app.post("/api/cover-letters/download")
+def download_cover_letter(payload: Annotated[dict, Body()], job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> Response:
+    """The letter as the student edited it, as a PDF or Word file. The edited text is also saved,
+    so an email application for this job attaches the version the student approved."""
+    from . import ai_store
+    from .cover_letter_pdf import docx_bytes, pdf_bytes
+
+    user_email = require_user(job_agent_session)
+    text = str(payload.get("text") or "").strip()[:12000]
+    if not text:
+        raise HTTPException(status_code=400, detail="The letter is empty.")
+    job_id = str(payload.get("job_id") or "")[:300]
+    if job_id:
+        saved = ai_store.result(user_email, "cover_letter", job_id)
+        if saved and saved.get("cover_letter") != text:
+            saved.pop("saved_at", None)
+            ai_store.save_result(user_email, "cover_letter", job_id, {**saved, "cover_letter": text, "edited": True})
+    name = re.sub(r"[^A-Za-z0-9]+", "-", str(payload.get("company") or "cover-letter")).strip("-")[:40] or "cover-letter"
+    if str(payload.get("format") or "docx").lower() == "pdf":
+        content, media, ext = pdf_bytes(text, f"Cover letter {payload.get('company') or ''}".strip()), "application/pdf", "pdf"
+    else:
+        content, media, ext = docx_bytes(text), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"
+    return Response(content, media_type=media,
+                    headers={"Content-Disposition": f'attachment; filename="{name}-cover-letter.{ext}"', "Cache-Control": "no-store"})
+
+
+@app.post("/api/mock-tests/{test_id}/ai-review")
+def mock_test_ai_review(test_id: int, refresh: bool = False, job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    """Why each wrong answer was wrong and a 7-day study plan, from the student's own test."""
+    from . import ai_store
+    from .ai_practice import mock_test_review
+    from .db import mock_test_record
+
+    user_email = require_user(job_agent_session)
+    record = mock_test_record(user_email, test_id)
+    if not record or record.get("status") != "completed":
+        raise HTTPException(status_code=404, detail="Finish the test first.")
+    saved = None if refresh else ai_store.result(user_email, "mock_test_review", str(test_id))
+    if saved:
+        return saved
+    _ai_ready("practice", personal=True, user_email=user_email)
+    enforce_limit("ai_review", user_email)
+    review = mock_test_review(record)
+    if not review:
+        raise HTTPException(status_code=502, detail="The AI review is unavailable right now. Try again in a minute.")
+    ai_store.save_result(user_email, "mock_test_review", str(test_id), review)
+    return review
+
+
+@app.get("/api/progress/coach")
+def progress_coach_endpoint(refresh: bool = False, job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    """A coaching note from the student's own progress numbers (one a day unless refreshed)."""
+    from . import ai_store
+    from .ai_practice import progress_coach
+    from .student_report import build_summary
+
+    user_email = require_user(job_agent_session)
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    saved = None if refresh else ai_store.result(user_email, "progress_coach", today)
+    if saved:
+        return saved
+    _ai_ready("practice", personal=True, user_email=user_email)
+    enforce_limit("ai_review", user_email)
+    summary = build_summary(user_email, _profile_for_user(user_email))
+    summary.pop("outcomes", None)  # company names of applications are not needed for coaching
+    note = progress_coach(summary)
+    if not note:
+        raise HTTPException(status_code=502, detail="The AI coach is unavailable right now. Try again in a minute.")
+    ai_store.save_result(user_email, "progress_coach", today, note)
+    return note
+
+
+# ------------------------------------------------------------ applications (what the student applied to)
+def _application_view(row: dict) -> dict:
+    return {"job_id": row.get("job_id") or "", "company": row.get("company") or "", "role": row.get("role") or "",
+            "status": row.get("status") or "unconfirmed", "applied_on": row.get("happened_on") or "",
+            "via": row.get("applied_via") or "portal", "job_url": row.get("job_url") or ""}
+
+
+@app.get("/api/applications")
+def list_applications(job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    from . import prep_db
+
+    user_email = require_user(job_agent_session)
+    queued = [item for item in ops_db.outbox_items(user_email, statuses=("pending_approval", "scheduled", "sending"), limit=100)]
+    return {"items": [_application_view(row) for row in prep_db.applications(user_email)],
+            "waiting": [{"job_id": item.get("job_key") or "", "company": item.get("company") or "", "role": item.get("title") or "",
+                         "status": item.get("status")} for item in queued]}
+
+
+@app.post("/api/applications")
+def mark_applied(payload: Annotated[dict, Body()], job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    """The student applied on the job's own page (with the job-specific resume) and records it."""
+    from . import prep_db
+
+    user_email = require_user(job_agent_session)
+    enforce_limit("feedback", user_email)
+    job_id = str(payload.get("job_id") or "")[:300]
+    job = _job_for_ai(user_email, job_id, payload.get("run_id"))
+    result = prep_db.record_application(user_email, job_id=job_id, company=str(job.get("company") or ""), role=str(job.get("title") or ""),
+                                        job_url=str(job.get("url") or ""), via="portal")
+    if result["created"]:
+        metrics.emit("application_marked", user_email=user_email, portal=str(job.get("portal") or ""))
+    return list_applications(job_agent_session)
+
+
+@app.delete("/api/applications")
+def unmark_applied(job_id: str = "", job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    from . import prep_db
+
+    user_email = require_user(job_agent_session)
+    if not prep_db.remove_application(user_email, job_id):
+        raise HTTPException(status_code=404, detail="Only applications you marked yourself can be removed.")
+    return list_applications(job_agent_session)
+
+
 @app.get("/api/progress/summary")
 def progress_summary(job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
     """The student's own summary: profile completion, first vs latest scores, applications and offers."""
@@ -2842,6 +3118,31 @@ def prepare_tailored_resume(
     return {"status": "preparing", "artifact_id": artifact_id}
 
 
+def _ensure_tailored_resume(user_email: str, run_id: int | None, job_key: str) -> str:
+    """Start the job-specific resume for a job if it is not ready (used before an email application goes out)."""
+    run = run_for_user(user_email, int(run_id)) if run_id else None
+    payload = (run or {}).get("payload") or {}
+    job = next((item for item in payload.get("jobs", []) if _mock_test_job_id(item) == job_key and item.get("tailored_resume_id")), None)
+    if not job:
+        return "unavailable"
+    artifact_id = str(job["tailored_resume_id"])
+    if any(item.get("artifact_id") == artifact_id for item in (payload.get("improved_resume") or {}).get("tailored_resumes", []) if isinstance(item, dict)):
+        return "ready"
+
+    def mark_preparing(current: dict) -> dict:
+        current_improved = dict(current.get("improved_resume") or {})
+        statuses = dict(current_improved.get("tailored_statuses") or {})
+        if (statuses.get(artifact_id) or {}).get("status") != "preparing":
+            statuses[artifact_id] = {"status": "preparing"}
+        current_improved["tailored_statuses"] = statuses
+        current["improved_resume"] = current_improved
+        return current
+
+    mutate_run_payload(user_email, int(run_id), mark_preparing)
+    _submit_document_task(f"tailored:{run_id}:{artifact_id}", _prepare_tailored_document, user_email, int(run_id), artifact_id)
+    return "preparing"
+
+
 def _run_template(payload: dict, *, for_tailored: bool = False) -> str:
     """The run's ATS template: the user's choice for tailored resumes, else the agent's pick."""
     from .resume_templates import DEFAULT_TEMPLATE, is_template
@@ -3053,11 +3354,17 @@ def _resume_file_response(artifact: dict, file_format: str):
 
 
 def _submit_document_task(key: str, function, *args) -> bool:
+    """Run a document job in the background, as the student it belongs to (args start with their email)."""
+    owner = args[0] if args and isinstance(args[0], str) and "@" in args[0] else ""
     with _document_tasks_lock:
         if key in _document_tasks:
             return False
         _document_tasks.add(key)
-    future = DOCUMENT_EXECUTOR.submit(function, *args)
+    # Same user context in the worker thread (AI consent and spend caps follow the student).
+    context = contextvars.copy_context()
+    if owner:
+        context.run(llm_client.CURRENT_USER.set, owner)
+    future = DOCUMENT_EXECUTOR.submit(context.run, function, *args)
     future.add_done_callback(lambda _: _finish_document_task(key))
     return True
 
@@ -3674,6 +3981,11 @@ def _job_interview_payload(job: dict, base: dict) -> dict:
     level = interview_level(years, focus["title"])
     groups = _mock_interview_questions_for(roles, skills, level, str(base.get("job_area") or ""))
     job_fit_group = build_job_fit_group(focus)
+    ai_questions = _cached_ai_interview_questions(focus, level)
+    if ai_questions:
+        known = {question.casefold() for question in job_fit_group["questions"]}
+        extra = [question for question in ai_questions if question.casefold() not in known]
+        job_fit_group = {**job_fit_group, "questions": [*job_fit_group["questions"][:1], *extra, *job_fit_group["questions"][1:]]}
     return {
         "roles": roles,
         "skills": skills,
@@ -3694,6 +4006,30 @@ def _job_interview_payload(job: dict, base: dict) -> dict:
             "has_description": focus["has_description"],
         },
     }
+
+
+_AI_QUESTION_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ai-questions")
+_ai_question_jobs: set[str] = set()
+
+
+def _cached_ai_interview_questions(focus: dict, level: str) -> list[str]:
+    """AI questions for this posting if already written; otherwise start writing them for next time.
+    The interview page never waits for the AI."""
+    from . import ai_store
+    from .ai_practice import QUESTIONS_TTL, job_interview_questions
+
+    if not llm_client.enabled_for("practice"):
+        return []
+    description = " ".join(focus.get("responsibilities") or []) + " " + " ".join(focus.get("skills") or [])
+    key = "interview:" + ai_store.digest(focus.get("title"), focus.get("company"), description[:3000], level)
+    stored = ai_store.cached(key, QUESTIONS_TTL)
+    if stored is not None:
+        return list(stored.get("questions") or [])
+    if key not in _ai_question_jobs and len(_ai_question_jobs) < 50:
+        _ai_question_jobs.add(key)
+        future = _AI_QUESTION_EXECUTOR.submit(contextvars.copy_context().run, job_interview_questions, dict(focus), level)
+        future.add_done_callback(lambda _: _ai_question_jobs.discard(key))
+    return []
 
 
 def _mock_interview_questions_for(roles: tuple[str, ...], skills: tuple[str, ...], level: str = "mid", area: str = "") -> list[dict]:
@@ -5355,6 +5691,12 @@ _MOCK_TEST_PAGE = r"""<!doctype html>
             <ul class="plain" id="weak-areas"></ul>
           </div>
         </div>
+        <div class="card hidden" id="ai-review-card" style="margin-top:16px">
+          <h3>AI review</h3>
+          <p class="muted" id="ai-review-intro">Why each wrong answer was wrong, the concept to revise, and a 7-day study plan for your weakest topics.</p>
+          <div id="ai-review"></div>
+          <div class="actions" style="margin-top:10px"><button type="button" class="btn" id="ai-review-button">Get my AI review</button></div>
+        </div>
         <div class="card" style="margin-top:16px">
           <h3>Answer review</h3>
           <div class="filters" id="review-filters">
@@ -5428,6 +5770,45 @@ _MOCK_TEST_PAGE = r"""<!doctype html>
       if (!response.ok) throw new Error(data.detail || `Request failed (${response.status})`);
       return data;
     }
+    // ---------- AI review of this attempt (optional; needs AI features on)
+    let aiState = null;
+    async function setupAiReview(testId) {
+      $('ai-review').innerHTML = '';
+      $('ai-review-button').dataset.test = testId;
+      $('ai-review-button').disabled = false;
+      $('ai-review-button').textContent = 'Get my AI review';
+      try { aiState = aiState || await api('/api/ai-consent'); } catch (error) { aiState = { available: false }; }
+      $('ai-review-card').classList.toggle('hidden', !aiState.available);
+    }
+    async function loadAiReview(testId) {
+      const button = $('ai-review-button');
+      button.disabled = true;
+      button.textContent = 'Reviewing…';
+      try {
+        const response = await fetch(`/api/mock-tests/${testId}/ai-review`, { method: 'POST', credentials: 'same-origin' });
+        const data = await response.json().catch(() => ({}));
+        if (response.status === 428) {
+          $('ai-review').innerHTML = `<p>${escapeHtml(data.detail || '')}</p><div class="actions"><button type="button" class="btn" id="ai-allow">Allow AI and continue</button></div>`;
+          $('ai-allow').addEventListener('click', async () => {
+            await api('/api/ai-consent', { method: 'POST', body: JSON.stringify({ given: true }) });
+            aiState = { ...aiState, given: true };
+            loadAiReview(testId);
+          });
+          return;
+        }
+        if (!response.ok) throw new Error(data.detail || 'The AI review is unavailable right now.');
+        $('ai-review').innerHTML = `<p>${escapeHtml(data.summary)}</p>
+          ${data.mistakes.length ? `<h4>Your mistakes</h4><ul class="plain">${data.mistakes.map((item) => `<li><strong>Q${escapeHtml(item.number)} · ${escapeHtml(item.concept)}</strong>: ${escapeHtml(item.why)}</li>`).join('')}</ul>` : ''}
+          ${data.study_plan.length ? `<h4>7-day study plan</h4><ol>${data.study_plan.map((item) => `<li><strong>${escapeHtml(item.focus)}</strong>: ${escapeHtml(item.task)}</li>`).join('')}</ol>` : ''}
+          ${data.next_step ? `<p><strong>Next:</strong> ${escapeHtml(data.next_step)}</p>` : ''}`;
+        button.textContent = 'Reviewed';
+      } catch (error) {
+        $('ai-review').innerHTML = `<p class="muted">${escapeHtml(error.message)}</p>`;
+        button.disabled = false;
+        button.textContent = 'Try again';
+      }
+    }
+    $('ai-review-button').addEventListener('click', (event) => loadAiReview(Number(event.currentTarget.dataset.test)));
     function show(view) {
       for (const id of ['setup-view', 'test-view', 'result-view']) $(id).classList.toggle('hidden', id !== view);
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -5696,6 +6077,7 @@ _MOCK_TEST_PAGE = r"""<!doctype html>
         ? card.weak_areas.map((item) => `<li><strong>${escapeHtml(item.label)}</strong> (${escapeHtml(Math.round(item.percent))}%): ${escapeHtml(item.tip)}</li>`).join('')
         : '<li class="muted">No topic below 50%. Keep practising the lowest bars above.</li>';
       if (time.submitted_after_time_limit) $('weak-areas').insertAdjacentHTML('beforeend', '<li>This attempt was submitted after the time limit. Practise pacing: about one minute per question.</li>');
+      setupAiReview(test.test_id);
       state.review = card.review || [];
       state.filter = 'all';
       document.querySelectorAll('#review-filters button').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.filter === 'all')));
@@ -5803,6 +6185,7 @@ def _page(user_email: str, profile: dict) -> str:
     body = """
   <section data-view="overview" aria-labelledby="overview-greeting">
     <div id="membership-slot" data-membership="notice"></div>
+    <div id="ai-consent-slot" data-ai-consent="notice"></div>
     <div class="hero-band">
       <div class="ring" id="overview-ring" role="img" aria-label="No ATS score yet"><span>–<small>No score yet</small></span></div>
       <div>
@@ -5822,6 +6205,8 @@ def _page(user_email: str, profile: dict) -> str:
       <section class="panel" aria-labelledby="next-title"><div class="panel-head"><h3 id="next-title">Next best actions</h3></div><ul class="action-list" id="next-actions"></ul></section>
       <section class="panel" aria-labelledby="top-title"><div class="panel-head"><h3 id="top-title">Top matches</h3><a class="btn btn-sm btn-quiet" href="#jobs">All leads</a></div><div id="top-matches"></div></section>
     </div>
+    <section class="panel" aria-labelledby="applied-title"><div class="panel-head"><div><h3 id="applied-title">Your applications</h3>
+      <p class="muted">Jobs you applied to from your leads. Email applications are added when they are sent.</p></div></div><div id="applied-list"></div></section>
     <div class="split">
       <section class="panel" aria-labelledby="sources-title">
         <div class="panel-head"><h3 id="sources-title">Job sources</h3><span class="badge" id="source-count"><strong>__SOURCE_COUNT__</strong>&nbsp;active</span></div>
@@ -6025,6 +6410,6 @@ def _page(user_email: str, profile: dict) -> str:
         body = body.replace(token, value if token in {"__APPLICATION_OPTIONS__", "__CONSENT_CHECKED__", "__SOURCE_CHIPS__", "__JOB_AREA_OPTIONS__", "__JOB_AREA_OTHER_HIDDEN__"} else _escape_html(value))
     actions = '<a class="btn btn-sm btn-primary" href="#run">Run agent</a>'
     return app_shell(
-        "Overview", user_email, body, active="", scripts=("/static/ui/profile_form.js", "/static/ui/dashboard.js", "/static/ui/jd.js", "/static/ui/membership.js"),
+        "Overview", user_email, body, active="", scripts=("/static/ui/profile_form.js", "/static/ui/dashboard.js", "/static/ui/jd.js", "/static/ui/membership.js", "/static/ui/ai_tools.js"),
         is_admin=user_email in ADMIN_EMAILS, actions=actions,
     )

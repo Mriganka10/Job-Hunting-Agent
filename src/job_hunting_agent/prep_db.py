@@ -132,3 +132,39 @@ def baselines(user_email: str) -> dict[str, dict[str, Any]]:
     with db.connection() as conn:
         rows = _all(conn, "SELECT metric, value, source, ts FROM baseline_scores WHERE user_email = ?", (db.normalize_email(user_email),))
     return {row["metric"]: {"value": float(row["value"]), "source": row["source"], "ts": float(row["ts"])} for row in rows}
+
+
+# ------------------------------------------------------------- applications from job leads
+APPLIED_VIA = ("email", "portal")
+
+
+def record_application(user_email: str, *, job_id: str, company: str, role: str, job_url: str, via: str) -> dict[str, Any]:
+    """One application per job. An email sent for a job, or the student pressing "I've applied", records it.
+    It is a normal outcome, so Progress, the placement report and the coach count it."""
+    email = db.normalize_email(user_email)
+    job_id = str(job_id or "")[:300]
+    with db.connection() as conn:
+        existing = _one(conn, "SELECT id, applied_via, ts FROM career_outcomes WHERE user_email = ? AND kind = 'application' AND job_id = ?",
+                        (email, job_id)) if job_id else None
+        if existing:
+            return {"id": existing["id"], "created": False}
+        new_id = _insert(conn, "INSERT INTO career_outcomes (user_email, kind, company, role, status, entered_by, happened_on, note, ts, "
+                               "confirmed_by, job_id, job_url, applied_via) VALUES (?, 'application', ?, ?, 'unconfirmed', 'student', ?, '', ?, '', ?, ?, ?)",
+                         (email, company[:80], role[:80], time.strftime("%Y-%m-%d"), time.time(), job_id, job_url[:500],
+                          via if via in APPLIED_VIA else "portal"))
+    return {"id": new_id, "created": True}
+
+
+def applications(user_email: str, limit: int = 200) -> list[dict[str, Any]]:
+    with db.connection() as conn:
+        return _all(conn, "SELECT id, company, role, status, happened_on, job_id, job_url, applied_via, ts FROM career_outcomes "
+                          "WHERE user_email = ? AND kind = 'application' ORDER BY ts DESC LIMIT ?", (db.normalize_email(user_email), int(limit)))
+
+
+def remove_application(user_email: str, job_id: str) -> bool:
+    """Undo "I've applied" (only the student's own, unconfirmed, portal entries)."""
+    with db.connection() as conn:
+        cursor = _q(conn, "DELETE FROM career_outcomes WHERE user_email = ? AND kind = 'application' AND job_id = ? AND job_id <> '' "
+                          "AND entered_by = 'student' AND status = 'unconfirmed' AND applied_via = 'portal'",
+                    (db.normalize_email(user_email), str(job_id)[:300]))
+        return bool(cursor.rowcount)

@@ -290,7 +290,9 @@ def search_titles(roles: tuple[str, ...], experience_years: float, limit: int = 
     for role in targets:
         variants: list[str] = []
         lowered = role.casefold()
-        already_junior = any(word in lowered for word in ("junior", "fresher", "trainee", "intern", "entry", "associate", "senior", "lead"))
+        # No "Junior" or "Fresher" prefix on titles that already state a level.
+        already_junior = bool(re.search(r"\b(?:junior|fresher|trainee|intern|entry|associate|senior|lead|principal|staff|group|head|director|"
+                                        r"chief|vp|vice president|architect|manager)\b", lowered))
         alternatives = list(same_role_titles(role))
         if experience_years < 2 and not already_junior:
             variants.append(f"Junior {role}")

@@ -88,10 +88,12 @@ class JobHuntingAgent:
         self._source_stats = {}
         # ATS scoring (which may call an LLM) runs alongside the portal search
         # instead of delaying it; the search only needs the parsed resume.
-        score_future = SCORING_EXECUTOR.submit(self.score, resume_path)
+        score_future = SCORING_EXECUTOR.submit(contextvars.copy_context().run, self.score, resume_path)
         resume = self._resume_for_search(resume_path, score_future)
         self.timings["parse"] = round(time.monotonic() - started, 2)
         intent = build_search_intent(resume, self.config.profile)
+        intent = self._with_ai_titles(intent)
+        self.timings["searched_titles"] = list(intent.query_roles)  # type: ignore[assignment]
         adapters = get_adapters(self.config.search.portals)
         jobs: list[JobLead] = []
         if adapters:
@@ -141,13 +143,51 @@ class JobHuntingAgent:
             limited.append(job)
         # The per-source limit keeps one board from crowding out the others.
         # When the others found little, show more good matches instead of
-        # hiding them: fill up to twice the limit from the best of the rest.
-        room = max(0, cap * 2 - len(limited))
+        # hiding them: fill up to three times the limit from the best of the rest
+        # (every one of them passed the same role, level, location and skill checks).
+        room = max(0, cap * 3 - len(limited))
         if room and overflow:
             limited = sorted([*limited, *overflow[:room]], key=lambda job: job.match_score, reverse=True)
         limited = diversify_sources(limited)
-        self._record_source_yield(jobs, ranked, limited, rejections)
+        web_valid, web_ranked = self._web_search_fallback(intent, resume, jobs, limited, rejections)
+        if web_ranked:
+            known = {job.url.casefold() for job in limited}
+            fresh = [job for job in web_ranked if job.url.casefold() not in known][: max(0, cap * 3 - len(limited)) or cap]
+            limited = sorted([*limited, *fresh], key=lambda job: job.match_score, reverse=True)
+        self._record_source_yield([*jobs, *web_valid], [*ranked, *web_ranked], limited, rejections)
         return resume, report, limited
+
+    def _with_ai_titles(self, intent):
+        """AI-suggested extra titles (checked for level and job family); the search works without them."""
+        try:
+            from .ai_search import expand_titles
+
+            return expand_titles(intent)
+        except Exception as exc:  # AI help must never break a run
+            logger.info("AI search titles skipped (%s)", type(exc).__name__)
+            return intent
+
+    def _web_search_fallback(self, intent, resume, jobs, shown, rejections):
+        """When a run finds few jobs, search employers' own careers pages with AI web search.
+        Each lead then passes the same link, role, level, location and skill checks as any other."""
+        minimum = int(os.getenv("JOB_AGENT_AI_WEB_SEARCH_MIN_LEADS", "8") or 8)
+        if len(shown) >= minimum:
+            return [], []
+        started = time.monotonic()
+        try:
+            from .ai_search import web_search_jobs
+
+            found = web_search_jobs(intent)
+        except Exception as exc:
+            logger.info("AI web search skipped (%s)", type(exc).__name__)
+            return [], []
+        stats = self._source_stats.setdefault("web", {})
+        stats.update({"leads": len(found), "seconds": round(time.monotonic() - started, 2), "status": "ok" if found else "empty"})
+        if not found:
+            return [], []
+        known = {job.url.casefold() for job in jobs}
+        valid = validate_job_leads(deduplicate_job_leads([job for job in found if job.url.casefold() not in known]), self.config.search)
+        return valid, rank_job_leads(valid, intent, resume, self.config.search, rejections)
 
     def _record_source_yield(
         self, valid: list[JobLead], matched: list[JobLead], shown: list[JobLead],

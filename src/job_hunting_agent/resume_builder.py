@@ -221,6 +221,8 @@ def _write_resume_artifact(
     validation_key = sha256(str(stem).encode("utf-8")).hexdigest()[:12]
     validation_path = stem.parent / "_validation" / f"{validation_key}.json"
     base_sections = apply_template_order(_resume_sections(resume, report, profile, job=job), template)
+    if job is not None:
+        base_sections = _with_ai_bullets(base_sections, resume, profile, job)
     final_sections = base_sections
     density = 0
     pdf_strategy = "parallel_semantic_render"
@@ -266,6 +268,43 @@ def _write_resume_artifact(
         "template": template.key,
         "template_name": template.name,
     }
+
+
+def tailored_resume_text(resume: Resume, report: AtsReport, profile: CandidateProfile, job: JobLead) -> str:
+    """The job-specific resume's content as plain text: the same sections, facts and (cached)
+    AI bullets as the tailored document, for writing a cover letter that matches it."""
+    sections = _with_ai_bullets(_resume_sections(resume, report, replace(profile, target_roles=(job.title,)), job=job), resume, profile, job)
+    lines: list[str] = []
+    for heading, items in sections:
+        if not items:
+            continue
+        lines.append(heading.upper())
+        lines.extend(("- " if item.startswith("BULLET::") else "") + item.removeprefix("ROLE::").removeprefix("META::").removeprefix("BULLET::")
+                     for item in items)
+        lines.append("")
+    return "\n".join(lines).strip()
+
+
+def _with_ai_bullets(sections: list[tuple[str, list[str]]], resume: Resume, profile: CandidateProfile, job: JobLead) -> list[tuple[str, list[str]]]:
+    """ATS-friendly AI rewrites of the experience and project bullets for a job-specific resume.
+
+    Kept only when the whole resume still passes the output-to-source fact check;
+    otherwise (or with AI off, no consent, or any error) the original bullets are used.
+    """
+    try:
+        from .ai_writing import improve_bullets
+
+        originals = [item.removeprefix("BULLET::") for _, items in sections for item in items if item.startswith("BULLET::")]
+        if not originals:
+            return sections
+        rewritten = improve_bullets(originals, job_title=job.title, job_text=job.description, resume_text=resume.text)
+        if rewritten == originals:
+            return sections
+        queue = iter(rewritten)
+        updated = [(heading, [f"BULLET::{next(queue)}" if item.startswith("BULLET::") else item for item in items]) for heading, items in sections]
+        return updated if validate_factual_consistency(resume, profile, updated, job)["passed"] else sections
+    except Exception:  # AI help must never stop a resume from being built
+        return sections
 
 
 def _resume_sections(

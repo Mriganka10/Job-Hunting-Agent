@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextvars
 import json
 import os
 import smtplib
@@ -65,10 +66,10 @@ def apply_to_jobs(
     pending = []
     for job in jobs:
         if ledger.already_applied(job):
-            pending.append((APPLICATION_EXECUTOR.submit(_prepare_existing_job, job, resume, ats_report, config), False))
+            pending.append((APPLICATION_EXECUTOR.submit(contextvars.copy_context().run, _prepare_existing_job, job, resume, ats_report, config), False))
             continue
 
-        pending.append((APPLICATION_EXECUTOR.submit(_prepare_application, job, resume, ats_report, config), True))
+        pending.append((APPLICATION_EXECUTOR.submit(contextvars.copy_context().run, _prepare_application, job, resume, ats_report, config), True))
 
     for future, should_record in pending:
         result = future.result()
@@ -143,6 +144,14 @@ def _message_body(
     job: JobLead, resume: Resume, ats_report: AtsReport, config: AppConfig
 ) -> str:
     profile = config.profile
+    ai_body = _ai_message_body(job, resume, profile)
+    if ai_body:
+        return (
+            f"Hello,\n\n{ai_body}\n\n"
+            f"Regards,\n{profile.name or 'Candidate'}\n{profile.email}\n{profile.phone}\n"
+            f"{_profile_links(profile)}\n"
+            f"Job link: {job.url}\n"
+        )
     skills = ", ".join(resume.inferred_skills[:8] or profile.skills[:8])
     return (
         f"Hello,\n\n"
@@ -153,6 +162,17 @@ def _message_body(
         f"{_profile_links(profile)}\n"
         f"Job link: {job.url}\n"
     )
+
+
+def _ai_message_body(job: JobLead, resume: Resume, profile) -> str | None:
+    """AI-written email body from CV facts only (checked); None keeps the template."""
+    try:
+        from .ai_writing import email_draft
+
+        return email_draft(job_title=job.title, company=job.company, job_text=job.description,
+                           resume_text=resume.text, name=profile.name)
+    except Exception:
+        return None
 
 
 def _profile_links(profile) -> str:

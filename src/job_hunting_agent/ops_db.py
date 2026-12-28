@@ -187,6 +187,13 @@ def init_ops_db() -> None:
               status TEXT NOT NULL DEFAULT 'pending', decided_by TEXT NOT NULL DEFAULT '', decision_note TEXT NOT NULL DEFAULT '',
               institution_id INTEGER, created_at {real} NOT NULL, decided_at {real})""",
         "CREATE INDEX IF NOT EXISTS idx_institution_requests_status ON institution_requests(status, created_at)",
+        # AI results that belong to one student (cover letters, mock-test reviews, coach notes).
+        f"""CREATE TABLE IF NOT EXISTS ai_results (
+              id {pk}, user_email TEXT NOT NULL, kind TEXT NOT NULL, ref TEXT NOT NULL, payload {jtype}, ts {real} NOT NULL,
+              UNIQUE (user_email, kind, ref))""",
+        # Shared AI results with no personal data (company research, search titles, web job searches).
+        f"""CREATE TABLE IF NOT EXISTS ai_cache (
+              id {pk}, cache_key TEXT NOT NULL UNIQUE, payload {jtype}, ts {real} NOT NULL)""",
     ]
     with db.connection() as conn:
         if db.IS_POSTGRES:
@@ -196,8 +203,14 @@ def init_ops_db() -> None:
         db._ensure_column(conn, "otp_codes", "attempts", "INTEGER NOT NULL DEFAULT 0")
         db._ensure_column(conn, "users", "consent_version", "TEXT NOT NULL DEFAULT ''")
         db._ensure_column(conn, "users", "consent_at", "TEXT")
+        # Separate, revocable consent for sending the student's CV and answers to AI providers.
+        db._ensure_column(conn, "users", "ai_consent_at", "TEXT")
         # Who confirmed an offer or placement (a placement team member's email).
         db._ensure_column(conn, "career_outcomes", "confirmed_by", "TEXT NOT NULL DEFAULT ''")
+        # Applications made from a job lead: which job, its link and how it was sent (email or the job's own page).
+        db._ensure_column(conn, "career_outcomes", "job_id", "TEXT NOT NULL DEFAULT ''")
+        db._ensure_column(conn, "career_outcomes", "job_url", "TEXT NOT NULL DEFAULT ''")
+        db._ensure_column(conn, "career_outcomes", "applied_via", "TEXT NOT NULL DEFAULT ''")
 
 
 # ---------------------------------------------------------------------------
@@ -503,6 +516,20 @@ def record_consent(user_email: str, version: str) -> None:
            (version, db.utcnow().isoformat(), db.normalize_email(user_email)))
 
 
+def set_ai_consent(user_email: str, given: bool) -> None:
+    db.ensure_user(user_email)
+    with db.connection() as conn:
+        _q(conn, "UPDATE users SET ai_consent_at = ? WHERE email = ?",
+           (db.utcnow().isoformat() if given else None, db.normalize_email(user_email)))
+
+
+def ai_consent_status(user_email: str) -> dict[str, Any]:
+    with db.connection() as conn:
+        row = _one(conn, "SELECT ai_consent_at FROM users WHERE email = ?", (db.normalize_email(user_email),))
+    at = (row or {}).get("ai_consent_at")
+    return {"given": bool(at), "at": str(at or "")}
+
+
 def consent_status(user_email: str) -> dict[str, Any]:
     with db.connection() as conn:
         row = _one(conn, "SELECT consent_version, consent_at FROM users WHERE email = ?", (db.normalize_email(user_email),))
@@ -517,6 +544,7 @@ USER_TABLES = (
     ("job_descriptions", "user_email"), ("career_outcomes", "user_email"), ("baseline_scores", "user_email"),
     ("institution_members", "user_email"), ("institution_jd_copies", "user_email"), ("institution_reminders", "user_email"),
     ("institution_requests", "user_email"),
+    ("ai_results", "user_email"),
     ("otp_codes", "email"), ("email_verifications", "email"),
 )
 

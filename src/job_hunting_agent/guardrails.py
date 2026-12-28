@@ -38,6 +38,9 @@ DEFAULT_LIMITS: dict[str, tuple[int, int]] = {
     "institution_jd": (30, 60 * 60),  # placement team: job descriptions shared with students
     "institution_reminder": (10, 60 * 60),  # placement team: reminder batches to inactive students
     "institution_request": (3, 24 * 60 * 60),  # a college asking for a placement-team account
+    "company_research": (40, 60 * 60),  # company research lookups per hour
+    "cover_letter": (20, 60 * 60),  # cover letters written per hour
+    "ai_review": (20, 60 * 60),  # AI mock-test reviews and coach notes per hour
     "resume_extract": (30, 60 * 60),  # "Fill from my resume" on the dashboard (local parsing/OCR)
     # Short burst limits only. The weekly per-account caps for mock tests and
     # interviews live in ``quotas`` (JOB_AGENT_QUOTA_*_WEEKLY).
