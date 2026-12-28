@@ -2,9 +2,9 @@
 import pytest
 
 from job_hunting_agent.profile_extract import extract_profile, extract_phone, extract_skills, _prepare
-from profile_corpus import TODAY, build_corpus
-from profile_corpus_heldout import build_heldout
-from profile_corpus_layouts import build_layouts
+from tests.profile_corpus import TODAY, build_corpus
+from tests.profile_corpus_heldout import build_heldout
+from tests.profile_corpus_layouts import build_layouts
 
 
 @pytest.fixture(scope="module")

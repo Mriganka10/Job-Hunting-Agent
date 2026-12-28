@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from profile_corpus import _docx_hyperlink, _pdf
+from tests.profile_corpus import _docx_hyperlink, _pdf
 
 
 def _text(pdf, x, y, text, size=10, bold=False):
