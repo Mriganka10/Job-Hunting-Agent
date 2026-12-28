@@ -941,18 +941,17 @@ def _tidy_url(raw: str) -> str:
 # ------------------------------------------------------------------ city
 def extract_city(doc: _Text, name: str = "") -> str:
     """The city in the contact details, as a Locations value ("Kolkata"), or ""."""
-    from .locations import cities_in, resolve
-
-    from .locations import metro_head
+    from .locations import cities_in, metro_head, resolve
 
     heading_keys = {_heading_key(alias) for names in SECTION_ALIASES.values() for alias in names}
     header: list[str] = []
-    for line in doc.lines[:14]:
-        if not line:
-            continue
-        if _heading_key(line) in heading_keys:
-            break
-        header.append(line)
+    # PDF contact details can appear after the body in the text layer.
+    for lines in (doc.header, doc.lines[:14]):
+        for line in lines:
+            if _heading_key(line) in heading_keys:
+                break
+            if line.strip():
+                header.append(line)
     contact = [line for line in (doc.sections.get("contact") or "").splitlines() if line.strip()]
     # The top of the page as printed comes first: designed templates store the
     # contact row late, and PDF readers differ in how they split it into lines.

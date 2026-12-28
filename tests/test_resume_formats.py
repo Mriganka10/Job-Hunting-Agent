@@ -12,7 +12,7 @@ from job_hunting_agent.profile_extract import extract_profile_details
 from job_hunting_agent.resume import parse_resume
 from job_hunting_agent.web import _contact_email, app
 
-from resume_fixtures import (
+from tests.resume_fixtures import (
     EMAIL, NAME, PHONE, scanned_pdf, single_column_docx, single_column_pdf_with_right_dates, two_column_pdf,
 )
 

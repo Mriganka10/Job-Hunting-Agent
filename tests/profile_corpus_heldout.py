@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from profile_corpus import TODAY, _docx_hyperlink, _lines, _pdf  # noqa: F401  (TODAY re-exported)
+from tests.profile_corpus import TODAY, _docx_hyperlink, _lines, _pdf  # noqa: F401  (TODAY re-exported)
 
 
 def textbox_docx(folder: Path) -> tuple[Path, dict]:

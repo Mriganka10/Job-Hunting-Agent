@@ -1,3 +1,10 @@
+FROM python:3.12-slim AS pillow-builder
+
+COPY requirements-pillow.txt .
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends gcc libc6-dev libjpeg-dev zlib1g-dev \
+    && pip wheel --no-deps --wheel-dir /wheels -r requirements-pillow.txt
+
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -18,8 +25,9 @@ RUN apt-get update \
 COPY pyproject.toml README.md ./
 COPY src ./src
 
-RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir ".[docs]"
+RUN --mount=type=bind,from=pillow-builder,source=/wheels,target=/wheels \
+    pip install --no-cache-dir --upgrade pip \
+    && pip install --no-cache-dir /wheels/pillow-*.whl ".[docs]"
 
 EXPOSE 8000
 
