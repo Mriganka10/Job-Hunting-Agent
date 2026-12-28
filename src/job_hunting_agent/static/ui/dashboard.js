@@ -284,6 +284,7 @@
         portalLinks = payload.portal_search_links || [];
         const firstLoad = accountName === null;
         accountName = payload.account_name || '';
+        showAccountName();
         if (firstLoad && !accountName) askForName();
         hasConsent = payload.has_consent !== false;
         renderScheduler(payload.scheduler);
@@ -298,17 +299,54 @@
       renderOverview(null);
     }
   }
-  function askForName() {
-    let dismissed = false;
-    try { dismissed = sessionStorage.getItem('jha-name-later') === '1'; } catch (_) { /* storage blocked */ }
+  // Name prompt: shown when the account has no name. "Not now" hides it for
+  // this sign-in; it is offered again at the next sign-in, at most
+  // NAME_ASKS times in all. After that the greeting and sidebar links stay.
+  const NAME_ASKS = 3;
+  const pageAccount = document.body.getAttribute('data-jha-account') || '';
+  const skipsKey = `jha-name-skips:${pageAccount}`;
+  function nameSkips() {
+    try { return Number(localStorage.getItem(skipsKey) || 0); } catch (_) { return 0; }
+  }
+  function openNameDialog() {
     const dialog = $('name-dialog');
-    if (dismissed || !dialog || dialog.open) return;
+    if (!dialog || dialog.open) return;
+    $('name-error').textContent = '';
+    $('account-name').value = accountName || '';
     dialog.showModal();
     $('account-name').focus();
   }
+  function askForName() {
+    let dismissed = false;
+    try { dismissed = sessionStorage.getItem('jha-name-later') === '1'; } catch (_) { /* storage blocked */ }
+    if (dismissed || nameSkips() >= NAME_ASKS) return;
+    openNameDialog();
+  }
+  function showAccountName() {
+    const missing = !accountName;
+    $('greeting-add-name')?.classList.toggle('hidden', !missing);
+    const add = $('sidebar-add-name');
+    if (!missing && add) {
+      const name = document.createElement('b');
+      name.className = 'user-name';
+      name.id = 'sidebar-name';
+      add.replaceWith(name);
+    }
+    if ($('sidebar-name') && !missing) $('sidebar-name').textContent = accountName;
+    if ($('sidebar-avatar') && !missing) $('sidebar-avatar').textContent = accountName.trim().charAt(0).toUpperCase();
+  }
+  document.addEventListener('click', (event) => {
+    const opener = event.target.closest('[data-name-open]');
+    if (!opener || !$('name-dialog')) return;
+    event.preventDefault();
+    openNameDialog();
+  });
   if ($('name-dialog')) {
     $('name-later').addEventListener('click', () => {
-      try { sessionStorage.setItem('jha-name-later', '1'); } catch (_) { /* storage blocked */ }
+      try {
+        sessionStorage.setItem('jha-name-later', '1');
+        localStorage.setItem(skipsKey, String(nameSkips() + 1));
+      } catch (_) { /* storage blocked */ }
       $('name-dialog').close();
     });
     $('name-form').addEventListener('submit', async (event) => {
@@ -322,6 +360,7 @@
         if (!response.ok) throw new Error(payload.detail || 'Could not save your name.');
         accountName = payload.account_name || value;
         $('name-dialog').close();
+        showAccountName();
         renderOverview(activePayload);
       } catch (error) {
         $('name-error').textContent = error.message;

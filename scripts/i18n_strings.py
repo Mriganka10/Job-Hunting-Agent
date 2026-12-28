@@ -909,6 +909,7 @@ Open the same search on Naukri, Indeed, Foundit and WorkIndia.	वही खो�
 listings load only in a browser	लिस्टिंग केवल ब्राउज़र में खुलती हैं	لا تظهر الإعلانات إلا في المتصفح
 lists jobs in Europe	यूरोप की नौकरियाँ दिखाता है	يعرض وظائف في أوروبا
 With up to 2 years of experience, a posting that does not state the experience it needs is shown only when it is clearly entry-level, so you only see jobs at your level.	अधिकतम 2 वर्ष के अनुभव पर, जो पोस्टिंग ज़रूरी अनुभव नहीं बताती वह तभी दिखती है जब वह साफ़ तौर पर एंट्री-लेवल हो, ताकि आपको केवल आपके स्तर की नौकरियाँ दिखें।	مع خبرة حتى سنتين، لا يظهر الإعلان الذي لا يذكر الخبرة المطلوبة إلا إذا كان واضحًا أنه لمستوى المبتدئين، لترى الوظائف المناسبة لمستواك فقط.
+Add your name	अपना नाम जोड़ें	أضف اسمك
 """
 
 # (English regex, Hindi template, Arabic template). $1 = captured value,

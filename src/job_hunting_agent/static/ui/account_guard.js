@@ -1,0 +1,85 @@
+/*
+ * Keeps every open page tied to the account it was opened for.
+ *
+ * All tabs of a browser share one sign-in cookie. If someone signs in with a
+ * different email in another tab, a page left open would otherwise keep the
+ * first person's form values on screen and send them under the new account.
+ * This script:
+ *   - tags every same-origin fetch with the page's account, so the server
+ *     refuses a request from a page opened for someone else (HTTP 409);
+ *   - reloads the page for the account now signed in when that happens, when
+ *     another tab signs in or out, or when the tab comes back into view.
+ */
+(function () {
+  'use strict';
+  const holder = document.querySelector('[data-jha-account]');
+  const account = holder ? holder.getAttribute('data-jha-account') : '';
+  if (!account) return;
+  const KEY = 'jha-account';
+
+  function stored() {
+    try { return localStorage.getItem(KEY); } catch (_) { return null; }
+  }
+  function store(value) {
+    try { localStorage.setItem(KEY, value); } catch (_) { /* storage blocked: the server check still applies */ }
+  }
+  function reopen() {
+    // A fresh load for the account now signed in: replace() leaves no history
+    // entry and, unlike reload(), lets the browser restore none of the old
+    // form values. The query makes it a real load even when only #view differs.
+    window.location.replace(`${window.location.pathname}?switched=${Date.now()}${window.location.hash}`);
+  }
+  if (/[?&]switched=/.test(window.location.search)) {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      params.delete('switched');
+      const query = params.toString();
+      history.replaceState(history.state, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+    } catch (_) { /* keep the address as it is */ }
+  }
+
+  const previous = stored();
+  if (previous !== account) {
+    // Another account used this browser before: drop its per-session choices.
+    try {
+      Object.keys(sessionStorage).filter((key) => key.startsWith('jha-')).forEach((key) => sessionStorage.removeItem(key));
+    } catch (_) { /* nothing to clear */ }
+    store(account);
+  }
+
+  window.addEventListener('storage', (event) => {
+    if (event.key !== KEY || event.newValue === account) return;
+    if (event.newValue) reopen();
+    else window.location.replace('/login');
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    const now = stored();
+    if (now && now !== account) reopen();
+  });
+  document.addEventListener('submit', (event) => {
+    const form = event.target;
+    if (form && form.getAttribute && (form.getAttribute('action') || '').endsWith('/api/auth/logout')) store('');
+  }, true);
+
+  const nativeFetch = window.fetch ? window.fetch.bind(window) : null;
+  if (!nativeFetch) return;
+  window.fetch = function (input, init) {
+    const url = typeof input === 'string' ? input : (input && input.url) || '';
+    let sameOrigin = true;
+    try { sameOrigin = new URL(url, window.location.href).origin === window.location.origin; } catch (_) { sameOrigin = true; }
+    if (!sameOrigin) return nativeFetch(input, init);
+    const options = Object.assign({}, init || {});
+    const headers = new Headers(options.headers || (input instanceof Request ? input.headers : undefined));
+    headers.set('X-JHA-Account', account);
+    options.headers = headers;
+    return nativeFetch(input, options).then((response) => {
+      if (response.status === 409 && response.headers.get('X-JHA-Account-Changed')) {
+        reopen();
+        // Keep callers waiting instead of showing an error while the page reloads.
+        return new Promise(() => {});
+      }
+      return response;
+    });
+  };
+}());

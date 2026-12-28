@@ -560,3 +560,13 @@ body.ux { margin: 0; min-height: 100vh; background: var(--ink); color: var(--tex
 .ux .name-row .field { flex: 1 1 260px; max-width: 420px; }
 @media (max-width: 640px) { .ux .fill-options { grid-template-columns: 1fr; } }
 .ux .auth-status:empty { display: none; }
+
+/* Account name: greeting link and sidebar */
+.ux .link-button { background: none; border: 0; padding: 0; font: inherit; color: var(--brand); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.ux .link-button:hover { color: var(--brand-strong); }
+.ux .greeting-add-name { display: inline-block; margin: 4px 0 2px; font-size: 14px; font-weight: 600; }
+.ux .greeting-add-name.hidden { display: none; }
+.ux .user-who { display: grid; min-width: 0; line-height: 1.3; }
+.ux .user-who .user-name { color: #fff; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ux .user-who .user-email { font-size: 12px; opacity: .8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ux .user-add-name { color: #fff; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
