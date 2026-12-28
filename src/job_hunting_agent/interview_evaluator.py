@@ -391,6 +391,8 @@ def _llm_interview_evaluation(evaluated: list[dict]) -> dict[str, Any] | None:
         key_envs=key_envs,
         endpoint_envs=("JOB_AGENT_INTERVIEW_LLM_ENDPOINT", "JOB_AGENT_LLM_ENDPOINT"),
         model_envs=("JOB_AGENT_INTERVIEW_LLM_MODEL", "JOB_AGENT_LLM_MODEL"),
+        group="practice",
+        personal=True,
         max_output_tokens=1500,
         timeout=25,
     )

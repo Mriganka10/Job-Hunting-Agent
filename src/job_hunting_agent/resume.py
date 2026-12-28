@@ -87,6 +87,18 @@ EXPLICIT_ONLY_SKILLS = {
 }
 
 CANONICAL_SKILL_LABELS = {
+    "clevertap": "CleverTap",
+    "wordpress": "WordPress",
+    "hubspot": "HubSpot",
+    "moengage": "MoEngage",
+    "webengage": "WebEngage",
+    "semrush": "SEMrush",
+    "sap fico": "SAP FICO",
+    "go to market": "Go-to-Market",
+    "okrs": "OKRs",
+    "kpis": "KPIs",
+    "ai chatbots": "AI Chatbots",
+    "conversational ai": "Conversational AI",
     "rag": "RAG",
     "mcp": "MCP",
     "llm": "LLM",
@@ -815,9 +827,68 @@ def _skills_from_explicit_section(text: str) -> list[str]:
                 found.append(canonicalize_skill(label))
         for value in re.split(r"\s*[•▪●|;,]\s*", line):
             cleaned = _clean_skill_candidate(value)
-            if _is_skill_like_value(cleaned):
+            pieces = _split_glued_skills(cleaned)
+            if pieces:
+                found.extend(pieces)
+            elif _is_skill_like_value(cleaned):
                 found.append(canonicalize_skill(cleaned))
     return found[:60]
+
+
+# Business, product and marketing skill names, used only to split a Skills row that a
+# multi-column PDF glued together ("Snowflake Google Analytics Talend Clevertap").
+GLUED_SKILL_VOCABULARY = frozenset({
+    "google analytics", "google ads", "google tag manager", "talend", "clevertap", "wordpress", "shopify", "hubspot", "salesforce",
+    "zoho", "mixpanel", "amplitude", "moengage", "webengage", "hotjar", "optimizely", "semrush", "ahrefs", "canva", "notion",
+    "confluence", "miro", "asana", "trello", "product roadmaps", "product roadmap", "product management", "product strategy",
+    "product discovery", "product analytics", "roadmapping", "user research", "market research", "secondary research",
+    "stakeholder management", "go-to-market", "growth hacking", "data integration", "ai chatbots", "conversational ai",
+    "digital marketing", "performance marketing", "content marketing", "email marketing", "social media marketing", "seo", "sem",
+    "crm", "gtm", "pwa", "okrs", "kpis", "financial modelling", "financial modeling", "budgeting", "forecasting", "tally",
+    "sap fico", "payroll", "talent acquisition", "recruitment", "employee engagement", "performance management", "lead generation",
+    "b2b sales", "negotiation", "supply chain", "vendor management", "inventory management", "six sigma", "project management",
+    "program management", "advanced excel", "powerpoint", "ms office", "pivot tables", "vlookup",
+})
+
+
+def _split_glued_skills(value: str) -> list[str]:
+    """Split "Snowflake Google Analytics Talend Clevertap Conversational AI" into its skills.
+
+    Applied only to rows that are not one skill themselves, and only when at least
+    two known skill names are found in them (both words, for a two-word row);
+    otherwise the row is left as it was.
+    """
+    words = value.split()
+    if len(words) < 2 or _skill_key(value) in _known_skill_keys():
+        return []
+    vocabulary = _known_skill_keys() | {_skill_key(item) for item in GLUED_SKILL_VOCABULARY} | set(EXPLICIT_ONLY_SKILLS)
+    pieces: list[str] = []
+    unmatched: list[str] = []
+    known = 0
+    index = 0
+
+    def flush() -> None:
+        if 1 <= len(unmatched) <= 2:
+            candidate = " ".join(unmatched)
+            if (len(unmatched) == 1 and _is_skill_like_value(candidate)) or (len(unmatched) == 2 and candidate[:1].isupper()):
+                pieces.append(canonicalize_skill(candidate))
+        unmatched.clear()
+
+    while index < len(words):
+        for size in range(min(4, len(words) - index), 0, -1):
+            chunk = " ".join(words[index:index + size])
+            if _skill_key(chunk) in vocabulary:
+                flush()
+                pieces.append(canonicalize_skill(chunk))
+                known += 1
+                index += size
+                break
+        else:
+            unmatched.append(words[index])
+            index += 1
+    flush()
+    # Two words split only when both are skills on their own ("Wordpress Shopify", not "Data Visualisation").
+    return pieces if known >= 2 and (len(words) > 2 or known == len(words)) else []
 
 
 def _skill_section_candidate_lines(text: str) -> list[str]:

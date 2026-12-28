@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from html import escape
 
-ASSET_VERSION = "20261228f"
+ASSET_VERSION = "20261228j"
 # Arabic faces are loaded by unicode-range, so English pages
 # download only the Latin files.
 FONTS_URL = (
@@ -304,6 +304,11 @@ _PROGRESS_BODY = r"""
     </div>
   </section>
   <div id="membership-slot" data-membership="notice"></div>
+  <section class="panel ai-coach" aria-labelledby="coach-title" id="coach-panel" hidden>
+    <div class="panel-head"><div><h2 id="coach-title">Your AI coach</h2><p class="muted">Written from your own scores. One note a day.</p></div>
+      <button class="btn btn-sm" type="button" id="coach-refresh">Write a new note</button></div>
+    <div id="coach"></div>
+  </section>
   <section class="panel journey" aria-labelledby="journey-title">
     <div class="panel-head"><h2 id="journey-title">Your progress</h2></div>
     <div class="journey-grid" id="journey"><div class="skeleton" style="height:120px"></div></div>
@@ -540,12 +545,41 @@ _PROGRESS_SCRIPT = _ESCAPE_JS + r"""
       catch (failure) { document.getElementById('outcome-error').textContent = failure.message; }
     });
     loadJourney();
+
+    // ---- AI coach (needs AI features on; the page works without it)
+    async function loadCoach(refresh) {
+      const panel = document.getElementById('coach-panel');
+      const host = document.getElementById('coach');
+      const state = window.JHA_AI ? await window.JHA_AI.consentState() : { available: false };
+      if (!state.available) return;
+      panel.hidden = false;
+      if (!state.given) {
+        window.JHA_AI.consentBlock(host, () => loadCoach(false));
+        return;
+      }
+      host.innerHTML = '<div class="skeleton" style="height:90px"></div>';
+      try {
+        const note = await api(`/api/progress/coach${refresh ? '?refresh=true' : ''}`);
+        host.innerHTML = `<p><strong>${escapeHtml(note.headline)}</strong></p>
+          <div class="journey-grid">
+            <div class="journey-card"><span>Going well</span>${note.going_well.length ? `<ul class="ai-list">${note.going_well.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>` : '<small>Nothing yet.</small>'}</div>
+            <div class="journey-card"><span>Focus on</span><ul class="ai-list">${note.focus_areas.map((item) => `<li><strong>${escapeHtml(item.area)}</strong>: ${escapeHtml(item.why)}</li>`).join('')}</ul></div>
+            <div class="journey-card wide"><span>Next 7 days</span><ol class="ai-list">${note.plan.map((item) => `<li>${escapeHtml(item.task)}</li>`).join('')}</ol></div>
+          </div>`;
+      } catch (error) {
+        if (error.status === 428) window.JHA_AI.consentBlock(host, () => loadCoach(false));
+        else host.innerHTML = `<p class="muted">${escapeHtml(error.message)}</p>`;
+      }
+    }
+    document.getElementById('coach-refresh').addEventListener('click', () => loadCoach(true));
+    // The shared AI script loads after this one.
+    if (document.readyState === 'complete') loadCoach(false); else window.addEventListener('load', () => loadCoach(false));
 """
 
 
 def progress_page(user_email: str, is_admin: bool = False) -> str:
     return app_shell("Progress reports", user_email, _PROGRESS_BODY, active="progress", script=_PROGRESS_SCRIPT,
-                     scripts=("/static/ui/membership.js",), is_admin=is_admin, extra_head=_PAGE_STYLE)
+                     scripts=("/static/ui/membership.js", "/static/ui/ai_tools.js"), is_admin=is_admin, extra_head=_PAGE_STYLE)
 
 
 # ---------------------------------------------------------------------------
@@ -613,6 +647,8 @@ def privacy_page(user_email: str, purpose: str, retention_days: int, version: st
     <form class="name-row" id="account-name-form"><label class="field" for="account-name-input"><span class="field-label">Full name</span>
       <input id="account-name-input" autocomplete="name" maxlength="80" required></label>
       <button class="btn" type="submit" id="account-name-save">Save</button><span class="muted" id="account-name-status" role="status"></span></form></section>
+  <section class="panel" aria-labelledby="ai-consent-title"><h2 id="ai-consent-title">AI features</h2>
+    <div id="ai-consent-slot" data-ai-consent="full"></div></section>
   <section class="panel" aria-labelledby="membership-title"><h2 id="membership-title">Your institution</h2>
     <div id="membership-slot" data-membership="full"><p class="muted">No placement team has invited you. When one does, you choose here whether to share your progress with them.</p></div></section>
   <section class="panel"><h2>Your consent</h2><div id="consent-state"><div class="skeleton" style="height:44px"></div></div></section>
@@ -636,7 +672,7 @@ def privacy_page(user_email: str, purpose: str, retention_days: int, version: st
     <ul class="steps" style="max-width:76ch">
       <li><strong>What we store:</strong> your resume file and text, profile (roles, skills, locations, links), job leads found for you, tailored resumes, mock test and interview answers and scores, and approval decisions.</li>
       <li><strong>What we never use:</strong> age, gender, religion, caste, marital status, photo or other personal attributes are not used for matching or scoring, and are removed before any AI review.</li>
-      <li><strong>AI services:</strong> when enabled, parts of your resume or answers are sent to an AI provider for feedback, without storing them at the provider.</li>
+      <li><strong>AI services:</strong> only if you turn on AI features below, your resume text, answers and scores are sent to OpenAI to write and review (cover letters, resume bullets, recruiter emails, mock test and interview reviews, coaching); they are not stored by the provider. Job searches and company research send only job titles, skills, locations and company names, to OpenAI and Perplexity.</li>
       <li><strong>Retention:</strong> accounts with no sign-in for {int(retention_days)} days are deleted automatically.</li>
       <li><strong>Your rights:</strong> download or delete your data below at any time, or withdraw consent by deleting your account.</li>
     </ul>
@@ -644,7 +680,7 @@ def privacy_page(user_email: str, purpose: str, retention_days: int, version: st
   {controls}
 """
     return app_shell("Privacy & my data", user_email, body, active="privacy",
-                     script=_PRIVACY_SCRIPT if signed_in else "", scripts=("/static/ui/membership.js",) if signed_in else (),
+                     script=_PRIVACY_SCRIPT if signed_in else "", scripts=("/static/ui/membership.js", "/static/ui/ai_tools.js") if signed_in else (),
                      is_admin=is_admin, extra_head=_PAGE_STYLE)
 
 

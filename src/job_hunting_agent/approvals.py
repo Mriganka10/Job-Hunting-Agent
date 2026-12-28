@@ -197,6 +197,13 @@ def send_due(limit: int = 20) -> int:
             emit("approval_send_failed", user_email=item["user_email"], error=type(exc).__name__, count=1)
             continue
         ops_db.outbox_transition(item["user_email"], item["id"], ("sending",), "sent", sent_ts=time.time())
+        try:  # the student sees it under Your applications, and Progress counts it
+            from .prep_db import record_application
+
+            record_application(item["user_email"], job_id=str(item.get("job_key") or ""), company=str(item.get("company") or ""),
+                               role=str(item.get("title") or ""), job_url=str(item.get("job_url") or ""), via="email")
+        except Exception:
+            pass
         ops_db.audit(item["user_email"], "approval_sent", actor="system", target=str(item["id"]), detail={
             "recipient": item["recipient"], "message_id": message_id,
             "body_sha256": hashlib.sha256(str(item["body"]).encode("utf-8")).hexdigest(),
@@ -215,9 +222,8 @@ def deliver(item: dict[str, Any]) -> str:
     message["To"] = str(item["recipient"])
     message["Reply-To"] = str(item["user_email"])
     message.set_content(str(item["body"]))
-    attachment = _attachment_path(item)
-    if attachment:
-        message.add_attachment(attachment.read_bytes(), maintype="application", subtype="octet-stream", filename=attachment.name)
+    for filename, data, subtype in application_attachments(item):
+        message.add_attachment(data, maintype="application", subtype=subtype, filename=filename)
     message_id = hashlib.sha1(f"{item['id']}:{item['recipient']}:{time.time()}".encode()).hexdigest()[:20]
     message["Message-ID"] = f"<{message_id}@job-hunting-agent>"
     if os.getenv("JOB_AGENT_EMAIL_PROVIDER", "smtp").strip().lower() == "ses":
@@ -237,6 +243,49 @@ def deliver(item: dict[str, Any]) -> str:
         smtp.login(username, password)
         smtp.send_message(message)
     return message_id
+
+
+def application_attachments(item: dict[str, Any]) -> list[tuple[str, bytes, str]]:
+    """The job-specific resume prepared for this job (else the resume of the run) and the student's
+    cover letter for the job, when they wrote one."""
+    files: list[tuple[str, bytes, str]] = []
+    company = re.sub(r"[^A-Za-z0-9]+", "-", str(item.get("company") or "")).strip("-")[:40]
+    tailored = _tailored_resume_file(item)
+    if tailored:
+        files.append((f"Resume-{company or 'job'}.pdf", tailored.read_bytes(), "pdf"))
+    else:
+        original = _attachment_path(item)
+        if original:
+            files.append((original.name, original.read_bytes(), "octet-stream"))
+    try:
+        from . import ai_store
+        from .cover_letter_pdf import pdf_bytes
+
+        letter = ai_store.result(str(item["user_email"]), "cover_letter", str(item.get("job_key") or ""))
+        if letter and str(letter.get("cover_letter") or "").strip():
+            files.append((f"Cover-Letter-{company or 'job'}.pdf", pdf_bytes(str(letter["cover_letter"])), "pdf"))
+    except Exception:  # a missing letter never blocks the application
+        pass
+    return files
+
+
+def _tailored_resume_file(item: dict[str, Any]) -> Path | None:
+    from .db import run_for_user
+
+    if not item.get("run_id") or not item.get("job_key"):
+        return None
+    run = run_for_user(str(item["user_email"]), int(item["run_id"])) or {}
+    for artifact in ((run.get("payload") or {}).get("improved_resume") or {}).get("tailored_resumes", []) or []:
+        if not isinstance(artifact, dict) or str(artifact.get("job_id") or "").lower() != str(item["job_key"]).lower():
+            continue
+        path = Path(str(artifact.get("pdf_path") or ""))
+        if str(path) not in {"", "."} and path.is_file():
+            return path
+        if artifact.get("pdf_uri"):
+            from .storage import download_file
+
+            return download_file(str(artifact["pdf_uri"]), Path("data") / "outbox-cache")
+    return None
 
 
 def _attachment_path(item: dict[str, Any]) -> Path | None:

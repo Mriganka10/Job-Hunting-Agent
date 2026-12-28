@@ -22,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from . import prep_db, db, institution_db, ops_db, proctor
+from . import ai_store, prep_db, db, institution_db, ops_db, proctor
 from .metrics import emit
 
 logger = logging.getLogger(__name__)
@@ -83,6 +83,8 @@ def export_user_data(user_email: str) -> dict[str, Any]:
                              for item in prep_db.job_descriptions(email, limit=100)],
         "career_outcomes": prep_db.outcomes(email),
         "starting_scores": prep_db.baselines(email),
+        "ai_results": ai_store.results_for_export(email),
+        "ai_consent": ops_db.ai_consent_status(email),
         "institutions": [{key: item.get(key) for key in ("name", "status", "batch", "course", "specialisation", "invited_at", "joined_at")}
                          for item in institution_db.memberships(email)],
     }

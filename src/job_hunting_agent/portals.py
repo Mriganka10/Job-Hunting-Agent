@@ -18,6 +18,7 @@ from . import http_client
 from .config import SearchConfig
 from .models import CandidateProfile, JobLead, Resume
 from .ats_semantic import semantic_similarities
+from .job_families import candidate_families, competency_fit, family_related_titles, family_search_titles
 from .resume import KNOWN_SKILLS, canonicalize_skill
 
 HEADERS = {
@@ -364,9 +365,20 @@ def build_search_intent(resume: Resume, profile: CandidateProfile) -> SearchInte
         years,
         summary,
         profile.job_description.strip(),
-        search_roles=search_titles(tuple(roles), years),
-        related_roles=_with_area_roles(related_titles(tuple(roles)), profile.job_area, roles),
+        search_roles=_with_family_titles(search_titles(tuple(roles), years), tuple(roles), years),
+        related_roles=_with_area_roles(tuple(dict.fromkeys((*related_titles(tuple(roles)), *family_related_titles(tuple(roles), years)))),
+                                       profile.job_area, roles),
     )
+
+
+def _with_family_titles(searches: tuple[str, ...], roles: tuple[str, ...], years: float) -> tuple[str, ...]:
+    """Add the equivalent titles of the role's job family at the candidate's level
+    ("Principal Product Manager" with 12 years: Group PM, Head of Product, Senior PM...)."""
+    from .role_catalog import MAX_SEARCH_TITLES
+
+    keys = {title.casefold() for title in searches}
+    extra = [title for title in family_search_titles(roles, years) if title.casefold() not in keys]
+    return tuple([*searches, *extra][: max(MAX_SEARCH_TITLES, len(roles))])
 
 
 def _with_area_roles(related: tuple[str, ...], area: str, roles) -> tuple[str, ...]:
@@ -385,6 +397,7 @@ def rank_job_leads(
     summary = intent.profile_summary or (resume.sections.get("summary", "") if resume.sections else "")
     candidate_text = " ".join((*intent.roles, *intent.skills, summary, intent.job_description))
     candidates: list[tuple[JobLead, float, float, float, float, float | None, float]] = []
+    families = candidate_families(intent.roles)
     for job in jobs:
         # A blocked detail page leaves only our own placeholder text; nothing
         # in it is evidence about the posting's skills or experience.
@@ -395,6 +408,10 @@ def rank_job_leads(
         coverage, missing = _requirement_coverage(intent.skills, description)
         if coverage is not None and len(job_requirement_skills(description)) >= 3:
             skill_fit = min(skill_fit, coverage)
+        if families:
+            # Product, marketing, finance, HR, consulting... postings describe the work
+            # ("roadmap", "stakeholders", "forecasting") more than they name tools.
+            skill_fit = max(skill_fit, round(0.8 * competency_fit(families, job_text), 3))
         location_fit = _location_fit(intent.locations, job.location, job.workplace_mode)
         required, upper, evidence = experience_requirement(job.title, description, job.source_metadata)
         experience_fit = _experience_fit(required, intent.experience_years, job.title, upper)
@@ -818,10 +835,14 @@ def ineligible_reason(job: JobLead, intent: SearchIntent, config: SearchConfig |
         return None if eligible else "detail_blocked"
     if intent_role_fit(intent, job.title, job.description) < 0.38:
         return "role"
-    if intent.skills and _skill_fit(intent.skills, job.description) <= 0:
+    families = candidate_families(intent.roles)
+    work_fit = competency_fit(families, f"{job.title} {job.description}") if families else 0.0
+    if intent.skills and _skill_fit(intent.skills, job.description) <= 0 and work_fit <= 0:
         return "skills"
     coverage, _ = _requirement_coverage(intent.skills, job.description)
-    if coverage is not None and len(job_requirement_skills(job.description)) >= 4 and coverage < 0.4:
+    # When the posting clearly describes the candidate's kind of work, a few unlisted tools are not disqualifying.
+    min_coverage = 0.2 if work_fit >= 0.5 else 0.4
+    if coverage is not None and len(job_requirement_skills(job.description)) >= 4 and coverage < min_coverage:
         return "skills"
     early = intent.experience_years <= EARLY_CAREER_YEARS
     if early and _advanced_expertise_required(job.description):
@@ -892,8 +913,21 @@ def intent_role_fit(intent: SearchIntent, title: str, description: str) -> float
     fit = _role_fit(intent.roles, title, description, intent.skills)
     if fit >= RELATED_ROLE_WEIGHT or not intent.related_roles:
         return fit
+    if _other_job_family(intent, title):
+        return fit  # "Product Lead" is related to a PM, but "Senior Product Designer" is design work
     related = _role_fit(intent.related_roles, title, description, intent.skills)
     return max(fit, round(RELATED_ROLE_WEIGHT * related, 3))
+
+
+def _other_job_family(intent: SearchIntent, title: str) -> bool:
+    """True when the posting's title belongs to a job family none of the candidate's roles belong to."""
+    from .job_families import family_of
+
+    posting = family_of(title)
+    if posting is None:
+        return False
+    mine = {family.key for family in (family_of(role) for role in (*intent.roles, *intent.related_roles)) if family}
+    return bool(mine) and posting.key not in mine
 
 
 _NUMBER_WORDS = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "twelve": 12, "fifteen": 15}

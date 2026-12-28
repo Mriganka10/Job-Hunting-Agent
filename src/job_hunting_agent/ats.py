@@ -740,6 +740,8 @@ def _llm_quality_evaluation(sections: dict[str, str], jd: str) -> dict[str, obje
         data={"job description": jd[:6000] or "Not supplied", "resume evidence": evidence},
         schema=schema,
         schema_name="resume_quality",
+        group="resume",
+        personal=True,
         max_output_tokens=700,
         timeout=(5, 25),
     )

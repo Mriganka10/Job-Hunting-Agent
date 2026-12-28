@@ -1026,6 +1026,77 @@ Under 200	200 से कम	أقل من 200
 200 to 1,000	200 से 1,000	من 200 إلى 1,000
 1,000 to 5,000	1,000 से 5,000	من 1,000 إلى 5,000
 More than 5,000	5,000 से अधिक	أكثر من 5,000
+Add more target roles on Run & profile to search more titles.	ज़्यादा पद खोजने के लिए Run & profile पर और लक्षित भूमिकाएँ जोड़ें।	أضف أدوارًا مستهدفة أخرى في Run & profile للبحث عن مسميات أكثر.
+Cover letter	कवर लेटर	خطاب التقديم
+Company research	कंपनी रिसर्च	بحث عن الشركة
+AI features	AI सुविधाएँ	ميزات الذكاء الاصطناعي
+Turn on AI features?	AI सुविधाएँ चालू करें?	هل تريد تشغيل ميزات الذكاء الاصطناعي؟
+Turn on	चालू करें	تشغيل
+Allow AI for this?	क्या इसके लिए AI की अनुमति दें?	هل تسمح باستخدام الذكاء الاصطناعي لهذا؟
+Allow and continue	अनुमति दें और जारी रखें	اسمح وتابع
+Allow AI and continue	AI की अनुमति दें और जारी रखें	اسمح بالذكاء الاصطناعي وتابع
+Write my cover letter	मेरा कवर लेटर लिखें	اكتب خطاب التقديم
+Write again	फिर से लिखें	اكتب مرة أخرى
+Tone	टोन	الأسلوب
+Formal	औपचारिक	رسمي
+Friendly	दोस्ताना	ودّي
+Hiring manager	हायरिंग मैनेजर	مدير التوظيف
+Your notes	आपके नोट्स	ملاحظاتك
+About the company	कंपनी के बारे में	عن الشركة
+Use company research when the box above is empty	ऊपर का बॉक्स खाली हो तो कंपनी रिसर्च का उपयोग करें	استخدم بحث الشركة عندما يكون المربع أعلاه فارغًا
+Subject line	विषय पंक्ति	سطر الموضوع
+Your letter	आपका पत्र	خطابك
+Copy	कॉपी करें	نسخ
+Download Word	Word डाउनलोड करें	تنزيل Word
+Check before sending	भेजने से पहले जाँचें	تحقق قبل الإرسال
+How your CV matches the job	आपका CV नौकरी से कैसे मेल खाता है	مدى تطابق سيرتك الذاتية مع الوظيفة
+Requirement	आवश्यकता	المتطلب
+Your evidence	आपका प्रमाण	دليلك
+Strong	मज़बूत	قوي
+Partial	आंशिक	جزئي
+Not shown	नहीं दिखाया गया	غير ظاهر
+Answer these to make the letter stronger	पत्र को मज़बूत बनाने के लिए इनके उत्तर दें	أجب عن هذه لتقوية الخطاب
+Add my answers and rewrite	मेरे उत्तर जोड़ें और फिर से लिखें	أضف إجاباتي وأعد الكتابة
+Recent news	हाल की खबरें	أحدث الأخبار
+Funding	फंडिंग	التمويل
+Products and services	उत्पाद और सेवाएँ	المنتجات والخدمات
+Leadership	नेतृत्व	القيادة
+Hiring trends	भर्ती के रुझान	اتجاهات التوظيف
+Talking points for your letter or interview	आपके पत्र या इंटरव्यू के लिए बातें	نقاط لخطابك أو مقابلتك
+Sources	स्रोत	المصادر
+Search again	फिर से खोजें	ابحث مرة أخرى
+Your AI coach	आपका AI कोच	مدربك بالذكاء الاصطناعي
+Written from your own scores. One note a day.	आपके अपने स्कोर से लिखा गया। दिन में एक नोट।	مكتوب من درجاتك. ملاحظة واحدة يوميًا.
+Write a new note	नया नोट लिखें	اكتب ملاحظة جديدة
+Going well	अच्छा चल रहा है	يسير جيدًا
+Focus on	इस पर ध्यान दें	ركّز على
+Next 7 days	अगले 7 दिन	الأيام السبعة القادمة
+AI review	AI समीक्षा	مراجعة بالذكاء الاصطناعي
+Get my AI review	मेरी AI समीक्षा पाएँ	احصل على مراجعتي
+Your mistakes	आपकी गलतियाँ	أخطاؤك
+7-day study plan	7 दिन की पढ़ाई योजना	خطة دراسة لمدة 7 أيام
+Company sites (AI web search)	कंपनी साइटें (AI वेब खोज)	مواقع الشركات (بحث ويب بالذكاء الاصطناعي)
+Your applications	आपके आवेदन	طلباتك
+Jobs you applied to from your leads. Email applications are added when they are sent.	आपकी लीड्स से जिन नौकरियों के लिए आपने आवेदन किया। ईमेल आवेदन भेजे जाने पर जुड़ जाते हैं।	الوظائف التي تقدمت لها من فرصك. تُضاف طلبات البريد الإلكتروني عند إرسالها.
+Apply	आवेदन करें	تقدّم
+Apply kit	आवेदन किट	حزمة التقديم
+Your resume for this job	इस नौकरी के लिए आपका रिज़्यूमे	سيرتك الذاتية لهذه الوظيفة
+Open cover letter	कवर लेटर खोलें	افتح خطاب التقديم
+Apply on the job's page	नौकरी के पेज पर आवेदन करें	تقدّم في صفحة الوظيفة
+Open the application page	आवेदन पेज खोलें	افتح صفحة التقديم
+Record it	इसे दर्ज करें	سجّله
+I have applied	मैंने आवेदन कर दिया	لقد تقدّمت
+I have not applied	मैंने आवेदन नहीं किया	لم أتقدّم
+Applied on	आवेदन की तारीख	تاريخ التقديم
+How	कैसे	الطريقة
+Posting	पोस्टिंग	الإعلان
+Email sent by the tool	टूल द्वारा भेजा गया ईमेल	بريد أرسلته الأداة
+On the job's page	नौकरी के पेज पर	في صفحة الوظيفة
+Email waiting for your approval	आपकी स्वीकृति की प्रतीक्षा में ईमेल	بريد بانتظار موافقتك
+Email being sent	ईमेल भेजा जा रहा है	جارٍ إرسال البريد
+Written from your resume for this job, so the letter and resume agree.	इस नौकरी के आपके रिज़्यूमे से लिखा गया, ताकि पत्र और रिज़्यूमे मेल खाएँ।	مكتوب من سيرتك لهذه الوظيفة، ليتوافق الخطاب مع السيرة.
+Written from your main resume (no job-specific resume for this job yet).	आपके मुख्य रिज़्यूमे से लिखा गया (इस नौकरी के लिए अभी अलग रिज़्यूमे नहीं है)।	مكتوب من سيرتك الأساسية (لا توجد سيرة خاصة بهذه الوظيفة بعد).
+Saved to Your applications.	आपके आवेदनों में सहेजा गया।	حُفظ في طلباتك.
 """
 
 # (English regex, Hindi template, Arabic template). $1 = captured value,
@@ -1194,6 +1265,10 @@ PATTERNS = [
     (r"(\d+) found, none fit your experience, role or location", "$1 मिलीं, कोई आपके अनुभव, भूमिका या स्थान से मेल नहीं खाती", "وُجدت $1، ولا تناسب أيٌّ منها خبرتك أو دورك أو موقعك"),
     (r"Not connected: (.+)\. These search Indian job boards beyond LinkedIn and Naukri; connecting them needs an API key from each provider\.", "जुड़े नहीं: $1। ये LinkedIn और Naukri से आगे भारतीय जॉब बोर्ड खोजते हैं; इन्हें जोड़ने के लिए हर प्रदाता की API की चाहिए।", "غير متصلة: $1. تبحث هذه في مواقع وظائف هندية إلى جانب LinkedIn وNaukri؛ ويتطلب ربطها مفتاح API من كل مزوّد."),
     ('Not shown: (.+)', 'नहीं दिखाई गईं: $L1', 'لم تُعرض: $L1'),
+    (r"Searched one title: (.+)\.", "एक पद खोजा गया: $1।", "تم البحث عن مسمى واحد: $1."),
+    (r"Searched (\d+) titles: (.+)\.", "$1 पद खोजे गए: $2।", "تم البحث عن $1 مسميات: $2."),
+    (r"(\d+) postings found, (\d+) shown here\.", "$1 पोस्टिंग मिलीं, $2 यहाँ दिखाई गईं।", "وُجد $1 إعلان وظيفة، وعُرض هنا $2."),
+    (r"(\d+) more good matches beyond the limit", "सीमा से आगे $1 और अच्छे मिलान", "$1 تطابقات جيدة أخرى تتجاوز الحد"),
     ('(\\d+) outside your locations', '$1 आपके स्थानों से बाहर', '$1 خارج مواقعك'),
     ('(\\d+) need more experience than you have', '$1 में आपसे ज़्यादा अनुभव चाहिए', '$1 تتطلب خبرة أكثر مما لديك'),
     ('(\\d+) do not state the experience needed', '$1 में ज़रूरी अनुभव नहीं बताया गया', '$1 لا تذكر الخبرة المطلوبة'),

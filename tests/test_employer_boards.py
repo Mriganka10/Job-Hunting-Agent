@@ -113,9 +113,9 @@ def test_per_source_limit_relaxes_when_other_sources_found_little(monkeypatch):
     monkeypatch.setattr(agent, "score", lambda path: (None, None))
     monkeypatch.setattr("job_hunting_agent.agent.build_search_intent", lambda resume, profile: SearchIntent(roles=("Data Analyst",), skills=(), locations=("Kolkata",)))
     _, _, shown = agent.search("resume.pdf")
-    # Four per source first, then filled up to twice the limit from the best of the rest.
-    assert len(shown) == 8
-    assert sum(job.portal == "linkedin" for job in shown) == 7
+    # Four per source first, then filled up to three times the limit from the best of the rest.
+    assert len(shown) == 12
+    assert sum(job.portal == "linkedin" for job in shown) == 11
 
 
 def test_more_boards_can_be_added_from_the_environment(monkeypatch):

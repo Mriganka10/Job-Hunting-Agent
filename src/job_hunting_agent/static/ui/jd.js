@@ -49,6 +49,8 @@
           ${resumeActions(item)}
           <a class="btn btn-quiet" href="/mock-test?job=${job}">Mock test for this role</a>
           <a class="btn btn-quiet" href="/mock-interview?job=${job}">Mock interview for this role</a>
+          <button class="btn btn-quiet" type="button" data-cover-letter="${esc(item.job_id)}" data-title="${esc(item.title || '')}" data-company="${esc(item.company || '')}">Cover letter</button>
+          ${item.company ? `<button class="btn btn-quiet" type="button" data-company-research="${esc(item.job_id)}" data-company="${esc(item.company)}">Company research</button>` : ''}
           <button class="btn btn-quiet danger" type="button" data-jd-delete="${item.id}">Delete</button>
         </div></section>
       </div>

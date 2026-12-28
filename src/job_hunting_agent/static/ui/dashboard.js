@@ -10,7 +10,7 @@
   const timezoneInput = $('daily_timezone');
   const SCHEDULE_TIMEZONE = 'Asia/Kolkata';
   const VIEWS = { overview: 'Overview', run: 'Run & profile', jobs: 'Job leads', jd: 'Job description', resume: 'Resume & ATS', approvals: 'Approvals' };
-  const PORTAL_LABELS = { careers: 'Company career pages', linkedin: 'LinkedIn', naukri: 'Naukri', himalayas: 'Himalayas', remotive: 'Remotive', arbeitnow: 'Arbeitnow', jobicy: 'Jobicy', remoteok: 'Remote OK', adzuna: 'Adzuna', careerjet: 'Careerjet', jooble: 'Jooble', jsearch: 'Google for Jobs', indeed: 'Indeed', foundit: 'Foundit', workindia: 'WorkIndia', shine: 'Shine', glassdoor: 'Glassdoor', timesjobs: 'TimesJobs', apna: 'apna', instahyre: 'Instahyre', cutshort: 'Cutshort', wellfound: 'Wellfound', internshala: 'Internshala', freshersworld: 'Freshersworld', hirist: 'Hirist', iimjobs: 'iimjobs', ziprecruiter: 'ZipRecruiter' };
+  const PORTAL_LABELS = { careers: 'Company career pages', web: 'Company sites (AI web search)', linkedin: 'LinkedIn', naukri: 'Naukri', himalayas: 'Himalayas', remotive: 'Remotive', arbeitnow: 'Arbeitnow', jobicy: 'Jobicy', remoteok: 'Remote OK', adzuna: 'Adzuna', careerjet: 'Careerjet', jooble: 'Jooble', jsearch: 'Google for Jobs', indeed: 'Indeed', foundit: 'Foundit', workindia: 'WorkIndia', shine: 'Shine', glassdoor: 'Glassdoor', timesjobs: 'TimesJobs', apna: 'apna', instahyre: 'Instahyre', cutshort: 'Cutshort', wellfound: 'Wellfound', internshala: 'Internshala', freshersworld: 'Freshersworld', hirist: 'Hirist', iimjobs: 'iimjobs', ziprecruiter: 'ZipRecruiter' };
   const FEEDBACK_REASONS = [['role', 'Wrong role'], ['location', 'Wrong location'], ['seniority', 'Wrong seniority'], ['skills', 'Skills do not match'], ['salary', 'Salary'], ['company', 'Company'], ['duplicate', 'Duplicate'], ['expired', 'Expired / closed'], ['other', 'Other']];
   const ADDITIONS_LABELS = {
     already_listed: 'All supported job skills are already listed',
@@ -598,7 +598,13 @@
 
   function practiceLinks(job) {
     const key = encodeURIComponent(jobKey(job));
-    return `<div class="lead-links"><a href="/mock-test?job=${key}">Mock Test</a><a href="/mock-interview?job=${key}">Mock Interview</a><span class="faint">Link ${escapeHtml(job.link_status || 'unchecked')}</span></div>`;
+    const id = escapeHtml(jobKey(job));
+    const run = activePayload?.run_id ? ` data-run-id="${escapeHtml(activePayload.run_id)}"` : '';
+    const about = ` data-title="${escapeHtml(job.title || '')}" data-company="${escapeHtml(job.company || '')}"`;
+    return `<div class="lead-links"><a href="/mock-test?job=${key}">Mock Test</a><a href="/mock-interview?job=${key}">Mock Interview</a>`
+      + `<button class="link-button" type="button" data-cover-letter="${id}"${run}${about}>Cover letter</button>`
+      + (job.company ? `<button class="link-button" type="button" data-company-research="${id}"${run}${about}>Company research</button>` : '')
+      + `<span class="faint">Link ${escapeHtml(job.link_status || 'unchecked')}</span></div>`;
   }
 
   function sourceState(job) {
@@ -663,7 +669,7 @@
     portalSelect.value = portals.includes(selected) ? selected : '';
     filters.portal = portalSelect.value;
 
-    $('source-mix').innerHTML = previousRunBanner() + sourceMixHtml(payload);
+    $('source-mix').innerHTML = previousRunBanner() + searchSummaryHtml(payload) + sourceMixHtml(payload);
     const jobPage = payload.job_page || { total: payload.jobs.length, has_more: false, next_cursor: '' };
     const totalJobs = payload.job_count ?? jobPage.total ?? payload.jobs.length;
     const list = filteredJobs();
@@ -752,6 +758,34 @@
     }
   });
 
+  // One line above the leads: what was searched, how many were found and why the rest are not shown.
+  function searchSummaryHtml(payload) {
+    const sources = payload?.timings?.sources;
+    const titles = payload?.timings?.searched_titles || [];
+    if (!sources || typeof sources !== 'object') return '';
+    let found = 0; let shown = 0; let limited = 0;
+    const reasons = {};
+    Object.values(sources).forEach((info) => {
+      if (!info || info.status !== 'ok') return;
+      found += Number(info.leads) || 0;
+      shown += Number(info.shown) || 0;
+      limited += Math.max(0, (Number(info.matched) || 0) - (Number(info.shown) || 0));
+      Object.entries(info.not_shown || {}).forEach(([key, count]) => { reasons[key] = (reasons[key] || 0) + (Number(count) || 0); });
+    });
+    if (!found && !titles.length) return '';
+    const labels = Object.fromEntries(NOT_SHOWN);
+    const top = Object.entries(reasons).filter(([key, count]) => count && labels[key]).sort((a, b) => b[1] - a[1]).slice(0, 3)
+      .map(([key, count]) => `${count} ${labels[key]}`);
+    if (limited) top.push(`${limited} more good matches beyond the limit`);
+    // One sentence per span, so each one can be translated on its own.
+    const parts = [];
+    if (titles.length) parts.push(`Searched ${titles.length === 1 ? 'one title' : `${titles.length} titles`}: ${titles.slice(0, 8).join(', ')}.`);
+    if (found) parts.push(`${found} postings found, ${shown} shown here.`);
+    if (top.length) parts.push(`Not shown: ${top.join(', ')}`);
+    if (titles.length === 1) parts.push('Add more target roles on Run & profile to search more titles.');
+    return `<p class="muted search-summary">${parts.map((part) => `<span>${escapeHtml(part)}</span>`).join(' ')}</p>`;
+  }
+
   function sourceMixHtml(payload) {
     const sources = payload?.timings?.sources;
     if (!sources || typeof sources !== 'object') return '';
@@ -791,7 +825,7 @@
 
   function portalLinksHtml() {
     if (!portalLinks.length) return '';
-    const names = { indeed: 'Indeed', foundit: 'Foundit', workindia: 'WorkIndia' };
+    const names = { indeed: 'Indeed', foundit: 'Foundit', workindia: 'WorkIndia', naukri: 'Naukri' };
     return `<section class="panel"><h3>Search more portals directly</h3><p class="muted" style="margin:6px 0 12px;max-width:72ch">Open the same search on Naukri, Indeed, Foundit and WorkIndia.</p><div class="btn-row">${portalLinks.map((link) => `<a class="btn btn-sm" href="${escapeHtml(link.url)}" target="_blank" rel="noreferrer">${escapeHtml(names[link.portal] || link.portal)}: ${escapeHtml(link.label)}</a>`).join('')}</div></section>`;
   }
 

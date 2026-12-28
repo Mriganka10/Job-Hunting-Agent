@@ -730,6 +730,7 @@ def generate_llm_questions(role: str, skills: list[str], *, count: int, difficul
         key_envs=("JOB_AGENT_MOCK_TEST_LLM_API_KEY", "JOB_AGENT_LLM_API_KEY"),
         endpoint_envs=("JOB_AGENT_MOCK_TEST_LLM_ENDPOINT", "JOB_AGENT_LLM_ENDPOINT"),
         model_envs=("JOB_AGENT_MOCK_TEST_LLM_MODEL", "JOB_AGENT_LLM_MODEL"),
+        group="practice",
         max_output_tokens=1800,
         timeout=20,
     )
