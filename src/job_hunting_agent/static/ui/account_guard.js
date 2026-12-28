@@ -38,12 +38,17 @@
     } catch (_) { /* keep the address as it is */ }
   }
 
+  // What a previous person left in this browser: unfinished mock-test answers,
+  // per-session choices. Kept: the theme and layout preferences.
+  const PERSONAL = /^(mock-test-|mock-interview-)/;
+  function clearPersonal() {
+    try { Object.keys(sessionStorage).forEach((key) => sessionStorage.removeItem(key)); } catch (_) { /* nothing to clear */ }
+    try { Object.keys(localStorage).filter((key) => PERSONAL.test(key)).forEach((key) => localStorage.removeItem(key)); } catch (_) { /* nothing to clear */ }
+  }
+
   const previous = stored();
   if (previous !== account) {
-    // Another account used this browser before: drop its per-session choices.
-    try {
-      Object.keys(sessionStorage).filter((key) => key.startsWith('jha-')).forEach((key) => sessionStorage.removeItem(key));
-    } catch (_) { /* nothing to clear */ }
+    if (previous !== null) clearPersonal();
     store(account);
   }
 
@@ -59,7 +64,10 @@
   });
   document.addEventListener('submit', (event) => {
     const form = event.target;
-    if (form && form.getAttribute && (form.getAttribute('action') || '').endsWith('/api/auth/logout')) store('');
+    if (form && form.getAttribute && (form.getAttribute('action') || '').endsWith('/api/auth/logout')) {
+      clearPersonal();
+      store('');
+    }
   }, true);
 
   const nativeFetch = window.fetch ? window.fetch.bind(window) : null;

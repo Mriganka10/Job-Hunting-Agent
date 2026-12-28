@@ -106,7 +106,11 @@
     function available(value) { return !selected.some((item) => same(item, value)); }
     function build(raw) {
       const query = norm(raw).toLowerCase();
-      if (!query) return opts.items().filter((item) => available(item.value)).slice(0, 14);
+      if (!query) {
+        const list = opts.items().filter((item) => item.action || available(item.value));
+        // Action rows ("Other: type a role…") always stay at the end.
+        return [...list.filter((item) => !item.action).slice(0, 14), ...list.filter((item) => item.action)];
+      }
       const ranked = opts.search(query).filter((item) => available(item.value)).slice(0, 10);
       const typed = norm(raw);
       if (typed.length >= 2 && opts.allowCustom !== false && !ranked.some((item) => same(item.label, typed) || same(item.value, typed)) && available(typed)) {
@@ -122,9 +126,9 @@
       list.innerHTML = options.map((option, index) => {
         const header = option.group && option.group !== lastGroup ? `<li class="combo-group" role="presentation">${escapeHtml(option.group)}</li>` : '';
         lastGroup = option.group || lastGroup;
-        const label = option.custom ? `Add “${escapeHtml(option.label)}”` : highlight(option.label, query);
+        const label = option.custom ? `Add “${escapeHtml(option.label)}” as your own` : (option.action ? escapeHtml(option.label) : highlight(option.label, query));
         const hint = option.hint ? `<span class="combo-hint">${escapeHtml(option.hint)}</span>` : '';
-        return `${header}<li class="combo-option${option.custom ? ' custom' : ''}" role="option" id="${opts.input}-opt-${index}" data-index="${index}" aria-selected="${index === activeIndex}"><span>${label}</span>${hint}</li>`;
+        return `${header}<li class="combo-option${option.custom || option.action ? ' custom' : ''}" role="option" id="${opts.input}-opt-${index}" data-index="${index}" aria-selected="${index === activeIndex}"><span>${label}</span>${hint}</li>`;
       }).join('');
       list.hidden = false;
       input.setAttribute('aria-expanded', 'true');
@@ -148,6 +152,7 @@
     function choose(index) {
       const option = options[index];
       if (!option) return;
+      if (option.action) { option.action(); return; }
       add(option.value);
       input.value = '';
       activeIndex = -1;
@@ -247,7 +252,20 @@
   let roleDefaults = [];
   let rolePrefixes = [];
   let fromResume = [];
+  let areaRoles = {};     // job area -> its roles, shown first when that area is chosen
+  const areaSelect = document.getElementById('job_area');
+  const areaOtherField = document.getElementById('job-area-other-field');
+  const roleInputEl = document.getElementById('role-input');
+  if (areaSelect) {
+    areaSelect.addEventListener('change', () => {
+      const other = areaSelect.value === 'Other';
+      if (areaOtherField) areaOtherField.hidden = !other;
+      if (other) document.getElementById('job_area_other')?.focus();
+    });
+  }
   const roleIndex = new Map();
+  function chosenArea() { return areaSelect ? areaSelect.value : ''; }
+  function inArea(title) { return (areaRoles[chosenArea()] || []).some((role) => same(role, title)); }
   function canonicalRole(text) {
     const value = norm(text);
     const hit = roleIndex.get(value.toLowerCase());
@@ -255,11 +273,12 @@
   }
   function searchRoles(query) {
     const direct = roleCatalog
-      .map((item) => ({ item, rank: score(item.title, query), boost: fromResume.some((r) => same(r, item.title)) ? -0.5 : 0 }))
+      .map((item) => ({ item, rank: score(item.title, query), boost: fromResume.some((r) => same(r, item.title)) ? -0.5 : 0, area: inArea(item.title) }))
       .filter((entry) => entry.rank >= 0)
-      .sort((a, b) => (a.rank + a.boost) - (b.rank + b.boost) || a.item.title.length - b.item.title.length || a.item.title.localeCompare(b.item.title))
+      // Matching roles of the chosen job area come first, then the best text matches.
+      .sort((a, b) => Number(b.area) - Number(a.area) || (a.rank + a.boost) - (b.rank + b.boost) || a.item.title.length - b.item.title.length || a.item.title.localeCompare(b.item.title))
       .slice(0, 10)
-      .map((entry) => ({ value: entry.item.title, label: entry.item.title, hint: entry.item.group }));
+      .map((entry) => ({ value: entry.item.title, label: entry.item.title, hint: entry.area ? `In ${chosenArea()}` : entry.item.group }));
     // "senior data an" -> "Senior Data Analyst": level words in front of any title.
     const prefix = rolePrefixes.find((word) => query.startsWith(`${word.toLowerCase()} `));
     if (prefix) {
@@ -288,9 +307,17 @@
     labelOf: (value) => value,
     canonical: canonicalRole,
     items: () => {
-      const resume = fromResume.map((title) => ({ value: title, label: title, group: 'From your resume' }));
-      const popular = roleDefaults.filter((title) => !fromResume.some((r) => same(r, title))).map((title) => ({ value: title, label: title, group: 'Popular roles' }));
-      return [...resume, ...popular];
+      const area = chosenArea();
+      const inThisArea = (areaRoles[area] || []).map((title) => ({ value: title, label: title, group: `Roles in ${area}` }));
+      const resume = fromResume.filter((title) => !inArea(title)).map((title) => ({ value: title, label: title, group: 'From your resume' }));
+      const popular = inThisArea.length ? [] : roleDefaults.filter((title) => !fromResume.some((r) => same(r, title))).map((title) => ({ value: title, label: title, group: 'Popular roles' }));
+      const other = {
+        value: '', label: 'Other: type a role that is not listed', group: 'Other', action: () => {
+          roleInputEl.placeholder = 'Type the role, then press Enter';
+          roleInputEl.focus();
+        },
+      };
+      return [...inThisArea, ...resume, ...popular, other];
     },
     search: searchRoles,
   });
@@ -301,6 +328,7 @@
       roleCatalog = payload.roles || [];
       roleDefaults = payload.defaults || [];
       rolePrefixes = payload.prefixes || [];
+      areaRoles = payload.areas || {};
       roleCatalog.forEach((item) => roleIndex.set(item.title.toLowerCase(), item.title));
       roles.refresh();
     })
@@ -463,6 +491,10 @@
       if (newPerson) {
         const jd = $('job_description');
         if (jd) jd.value = '';
+        // The job area belongs to the previous person too.
+        if (areaSelect) { areaSelect.value = ''; areaSelect.dispatchEvent(new Event('change')); }
+        const areaOther = $('job_area_other');
+        if (areaOther) areaOther.value = '';
       }
       const missing = payload.missing || [];
       let message = missing.length

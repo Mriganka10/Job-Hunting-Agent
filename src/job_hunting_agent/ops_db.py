@@ -143,6 +143,50 @@ def init_ops_db() -> None:
               action TEXT NOT NULL, ts {real} NOT NULL,
               UNIQUE (user_email, kind, assessment_id, event_id))""",
         "CREATE INDEX IF NOT EXISTS idx_proctor_events_user ON assessment_proctor_events(user_email, kind, assessment_id)",
+        # Student preparation (prep_db.py): job descriptions, outcomes, starting scores.
+        f"""CREATE TABLE IF NOT EXISTS job_descriptions (
+              id {pk}, user_email TEXT NOT NULL, company TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '',
+              description TEXT NOT NULL, file_name TEXT NOT NULL DEFAULT '', analysis {jtype}, resume {jtype},
+              ts {real} NOT NULL, updated {real} NOT NULL)""",
+        "CREATE INDEX IF NOT EXISTS idx_job_descriptions_user ON job_descriptions(user_email, ts)",
+        f"""CREATE TABLE IF NOT EXISTS career_outcomes (
+              id {pk}, user_email TEXT NOT NULL, kind TEXT NOT NULL, company TEXT NOT NULL DEFAULT '',
+              role TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'unconfirmed', entered_by TEXT NOT NULL DEFAULT 'student',
+              happened_on TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', ts {real} NOT NULL)""",
+        "CREATE INDEX IF NOT EXISTS idx_career_outcomes_user ON career_outcomes(user_email, ts)",
+        f"""CREATE TABLE IF NOT EXISTS baseline_scores (
+              id {pk}, user_email TEXT NOT NULL, metric TEXT NOT NULL, value {real} NOT NULL, source TEXT NOT NULL DEFAULT '',
+              ts {real} NOT NULL, UNIQUE (user_email, metric))""",
+        # Placement teams (institutions). Kairoz creates them; their admins invite students by email.
+        f"""CREATE TABLE IF NOT EXISTS institutions (
+              id {pk}, name TEXT NOT NULL, created_by TEXT NOT NULL DEFAULT '', created_at {real} NOT NULL)""",
+        f"""CREATE TABLE IF NOT EXISTS institution_members (
+              id {pk}, institution_id INTEGER NOT NULL, user_email TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'student',
+              batch TEXT NOT NULL DEFAULT '', course TEXT NOT NULL DEFAULT '', specialisation TEXT NOT NULL DEFAULT '',
+              status TEXT NOT NULL DEFAULT 'invited', invited_by TEXT NOT NULL DEFAULT '', invited_at {real} NOT NULL,
+              joined_at {real}, UNIQUE (institution_id, user_email))""",
+        "CREATE INDEX IF NOT EXISTS idx_institution_members_user ON institution_members(user_email)",
+        f"""CREATE TABLE IF NOT EXISTS institution_jds (
+              id {pk}, institution_id INTEGER NOT NULL, company TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '',
+              description TEXT NOT NULL, file_name TEXT NOT NULL DEFAULT '', batches {jtype}, created_by TEXT NOT NULL DEFAULT '',
+              ts {real} NOT NULL)""",
+        "CREATE INDEX IF NOT EXISTS idx_institution_jds_inst ON institution_jds(institution_id, ts)",
+        f"""CREATE TABLE IF NOT EXISTS institution_jd_copies (
+              id {pk}, institution_jd_id INTEGER NOT NULL, institution_id INTEGER NOT NULL, user_email TEXT NOT NULL,
+              job_description_id INTEGER NOT NULL, ts {real} NOT NULL, UNIQUE (institution_jd_id, user_email))""",
+        "CREATE INDEX IF NOT EXISTS idx_institution_jd_copies_user ON institution_jd_copies(user_email)",
+        f"""CREATE TABLE IF NOT EXISTS institution_reminders (
+              id {pk}, institution_id INTEGER NOT NULL, user_email TEXT NOT NULL, message TEXT NOT NULL DEFAULT '',
+              sent_by TEXT NOT NULL DEFAULT '', emailed INTEGER NOT NULL DEFAULT 0, ts {real} NOT NULL)""",
+        "CREATE INDEX IF NOT EXISTS idx_institution_reminders ON institution_reminders(institution_id, user_email, ts)",
+        # A college asks for a placement-team account; a Kairoz admin approves or rejects it.
+        f"""CREATE TABLE IF NOT EXISTS institution_requests (
+              id {pk}, user_email TEXT NOT NULL, institution_name TEXT NOT NULL, contact_name TEXT NOT NULL DEFAULT '',
+              role TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '', city TEXT NOT NULL DEFAULT '', website TEXT NOT NULL DEFAULT '',
+              students TEXT NOT NULL DEFAULT '', extra_admins {jtype}, message TEXT NOT NULL DEFAULT '',
+              status TEXT NOT NULL DEFAULT 'pending', decided_by TEXT NOT NULL DEFAULT '', decision_note TEXT NOT NULL DEFAULT '',
+              institution_id INTEGER, created_at {real} NOT NULL, decided_at {real})""",
+        "CREATE INDEX IF NOT EXISTS idx_institution_requests_status ON institution_requests(status, created_at)",
     ]
     with db.connection() as conn:
         if db.IS_POSTGRES:
@@ -152,6 +196,8 @@ def init_ops_db() -> None:
         db._ensure_column(conn, "otp_codes", "attempts", "INTEGER NOT NULL DEFAULT 0")
         db._ensure_column(conn, "users", "consent_version", "TEXT NOT NULL DEFAULT ''")
         db._ensure_column(conn, "users", "consent_at", "TEXT")
+        # Who confirmed an offer or placement (a placement team member's email).
+        db._ensure_column(conn, "career_outcomes", "confirmed_by", "TEXT NOT NULL DEFAULT ''")
 
 
 # ---------------------------------------------------------------------------
@@ -468,6 +514,9 @@ USER_TABLES = (
     ("scheduler_records", "user_email"), ("mock_interview_records", "user_email"), ("mock_test_records", "user_email"),
     ("application_outbox", "user_email"), ("lead_feedback", "user_email"), ("content_reports", "user_email"),
     ("assessment_proctor", "user_email"), ("assessment_proctor_events", "user_email"),
+    ("job_descriptions", "user_email"), ("career_outcomes", "user_email"), ("baseline_scores", "user_email"),
+    ("institution_members", "user_email"), ("institution_jd_copies", "user_email"), ("institution_reminders", "user_email"),
+    ("institution_requests", "user_email"),
     ("otp_codes", "email"), ("email_verifications", "email"),
 )
 

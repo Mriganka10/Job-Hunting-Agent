@@ -105,6 +105,14 @@ _extra = tuple(dict.fromkeys(
 if _extra:
     ROLE_GROUPS["Other roles"] = _extra
 
+# MBA and campus roles from the job areas that the lists above do not name yet.
+from .job_areas import JOB_AREAS  # noqa: E402
+
+_known = {title.casefold() for titles in ROLE_GROUPS.values() for title in titles}
+_mba = tuple(dict.fromkeys(title for titles in JOB_AREAS.values() for title in titles if title.casefold() not in _known))
+if _mba:
+    ROLE_GROUPS["MBA and management roles"] = _mba
+
 
 def _dedupe(titles):
     seen: set[str] = set()
@@ -131,7 +139,10 @@ DEFAULT_ROLES: tuple[str, ...] = (
     "Financial Analyst", "Accountant", "Mechanical Engineer", "Graduate Engineer Trainee",
 )
 
-_GROUP_OF = {role: group for group, roles in ROLE_GROUPS.items() for role in roles}
+_GROUP_OF: dict[str, str] = {}
+for _group_name, _roles in ROLE_GROUPS.items():
+    for _role in _roles:
+        _GROUP_OF.setdefault(_role, _group_name)
 
 
 def catalog_payload(resume_roles: tuple[str, ...] | list[str] = ()) -> dict:
@@ -143,6 +154,7 @@ def catalog_payload(resume_roles: tuple[str, ...] | list[str] = ()) -> dict:
         "defaults": defaults,
         "from_resume": from_resume,
         "prefixes": list(TITLE_PREFIXES),
+        "areas": {area: list(roles) for area, roles in JOB_AREAS.items()},
     }
 
 

@@ -9,7 +9,7 @@
   const form = $('agent-form');
   const timezoneInput = $('daily_timezone');
   const SCHEDULE_TIMEZONE = 'Asia/Kolkata';
-  const VIEWS = { overview: 'Overview', run: 'Run & profile', jobs: 'Job leads', resume: 'Resume & ATS', approvals: 'Approvals' };
+  const VIEWS = { overview: 'Overview', run: 'Run & profile', jobs: 'Job leads', jd: 'Job description', resume: 'Resume & ATS', approvals: 'Approvals' };
   const PORTAL_LABELS = { careers: 'Company career pages', linkedin: 'LinkedIn', naukri: 'Naukri', himalayas: 'Himalayas', remotive: 'Remotive', arbeitnow: 'Arbeitnow', jobicy: 'Jobicy', remoteok: 'Remote OK', adzuna: 'Adzuna', careerjet: 'Careerjet', jooble: 'Jooble', jsearch: 'Google for Jobs', indeed: 'Indeed', foundit: 'Foundit', workindia: 'WorkIndia', shine: 'Shine', glassdoor: 'Glassdoor', timesjobs: 'TimesJobs', apna: 'apna', instahyre: 'Instahyre', cutshort: 'Cutshort', wellfound: 'Wellfound', internshala: 'Internshala', freshersworld: 'Freshersworld', hirist: 'Hirist', iimjobs: 'iimjobs', ziprecruiter: 'ZipRecruiter' };
   const FEEDBACK_REASONS = [['role', 'Wrong role'], ['location', 'Wrong location'], ['seniority', 'Wrong seniority'], ['skills', 'Skills do not match'], ['salary', 'Salary'], ['company', 'Company'], ['duplicate', 'Duplicate'], ['expired', 'Expired / closed'], ['other', 'Other']];
   const ADDITIONS_LABELS = {
@@ -384,6 +384,36 @@
     return result.generated_at > activeResult.generatedAt;
   }
 
+  // Daily Run in plain words: what it does, what happens today, and what the
+  // last scheduled run found (or that it found nothing new).
+  const DAILY_EXPLAINER = 'Every day at your chosen time, the agent runs your saved search again: it re-checks your resume, looks for new job leads and prepares drafts. In Email mode, recruiter emails wait in Approvals until you approve them.';
+  function sameDay(a, b, zone) {
+    try {
+      const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' });
+      return fmt.format(a) === fmt.format(b);
+    } catch (_) { return a.toDateString() === b.toDateString(); }
+  }
+  function dailyToday(snapshot, zone) {
+    if (!snapshot?.running) return '';
+    const now = new Date();
+    const last = snapshot.last_run_at ? new Date(snapshot.last_run_at) : null;
+    const next = snapshot.next_run_at ? new Date(snapshot.next_run_at) : null;
+    if (last && !Number.isNaN(last.getTime()) && sameDay(last, now, zone)) return `Today: done at ${scheduleTime(snapshot.last_run_at, zone)}.`;
+    if (next && !Number.isNaN(next.getTime()) && sameDay(next, now, zone)) return `Today: runs at ${scheduleTime(snapshot.next_run_at, zone)}.`;
+    return next ? `Next run: ${scheduleTime(snapshot.next_run_at, zone)}.` : '';
+  }
+  function dailyResult(snapshot) {
+    const result = snapshot?.last_result;
+    if (!result || !snapshot.last_run_at) return '';
+    const total = (result.jobs || []).length || result.job_count || 0;
+    const fresh = result.new_since_last_run;
+    if (fresh && fresh.jobs === 0) {
+      return `<p class="daily-result">Last run found ${total} job lead${total === 1 ? '' : 's'}, nothing new since the run before. Your earlier leads are still under Job leads.</p>`;
+    }
+    const newPart = fresh ? `, ${fresh.jobs} new${fresh.strong ? ` (${fresh.strong} strong match${fresh.strong === 1 ? '' : 'es'})` : ''}` : '';
+    return `<p class="daily-result">Last run found ${total} job lead${total === 1 ? '' : 's'}${newPart}. <a href="#jobs">See job leads</a></p>`;
+  }
+
   function renderScheduler(snapshot) {
     scheduler = snapshot || null;
     const isRunning = scheduler && scheduler.running;
@@ -398,7 +428,11 @@
       ['Next run', scheduleTime(scheduler?.next_run_at, scheduleZone) || 'Not scheduled'],
       ['Last run', when(scheduler?.last_run_at) || 'No run yet'],
     ];
-    let html = `<dl class="kv">${rows.map(([k, v]) => `<div><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl>`;
+    const today = dailyToday(scheduler, scheduleZone);
+    let html = `<p class="muted daily-explainer">${escapeHtml(DAILY_EXPLAINER)}</p>`
+      + (today ? `<p class="daily-today"><b>${escapeHtml(today)}</b></p>` : '')
+      + `<dl class="kv">${rows.map(([k, v]) => `<div><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl>`
+      + dailyResult(scheduler);
     if (error) html += `<div class="notice bad" style="margin-top:12px"><span>Last scheduled run failed: ${escapeHtml(error)}</span></div>`;
     if (scheduler?.history?.length) {
       const item = scheduler.history[0];
@@ -490,9 +524,11 @@
       : (searchHealthNotice(payload)
         || `<div class="empty"><strong>No leads yet</strong><p class="muted">Run the agent to see your best matches here.</p><a class="btn btn-primary btn-sm" href="#run">Start a run</a></div>`);
 
+    const zone = scheduler?.timezone || SCHEDULE_TIMEZONE;
     $('overview-schedule').innerHTML = scheduler?.running
-      ? `<p><span class="badge good">Scheduled</span></p><p style="margin-top:10px">${escapeHtml(`Runs daily at ${scheduler.daily_at} (${scheduleZoneLabel(scheduler.timezone || SCHEDULE_TIMEZONE)}).`)}</p><p class="faint" style="margin-top:4px">Next run ${escapeHtml(scheduleTime(scheduler.next_run_at, scheduler.timezone || SCHEDULE_TIMEZONE) || 'soon')}</p>`
-      : `<p><span class="badge">Off</span></p><p class="muted" style="margin-top:10px">Set a daily time on Run &amp; profile to get fresh leads every day.</p>`;
+      ? `<p><span class="badge good">Scheduled</span></p><p style="margin-top:10px">${escapeHtml(`Runs daily at ${scheduler.daily_at} (${scheduleZoneLabel(zone)}).`)}</p>`
+        + `<p class="faint" style="margin-top:4px">${escapeHtml(dailyToday(scheduler, zone) || `Next run ${scheduleTime(scheduler.next_run_at, zone) || 'soon'}`)}</p>${dailyResult(scheduler)}`
+      : `<p><span class="badge">Off</span></p><p class="muted" style="margin-top:10px">Daily Run repeats your search every day at a time you choose and shows you only what is new. Set it on Run &amp; profile.</p>`;
   }
 
   // ------------------------------------------------------------- job leads

@@ -365,8 +365,16 @@ def build_search_intent(resume: Resume, profile: CandidateProfile) -> SearchInte
         summary,
         profile.job_description.strip(),
         search_roles=search_titles(tuple(roles), years),
-        related_roles=related_titles(tuple(roles)),
+        related_roles=_with_area_roles(related_titles(tuple(roles)), profile.job_area, roles),
     )
+
+
+def _with_area_roles(related: tuple[str, ...], area: str, roles) -> tuple[str, ...]:
+    """Roles of the chosen job area count as related titles (shown, scored below exact matches)."""
+    from .job_areas import area_roles
+
+    extra = [title for title in area_roles(area)[:6] if title.casefold() not in {role.casefold() for role in roles}]
+    return tuple(dict.fromkeys((*related, *extra)))
 
 
 def rank_job_leads(

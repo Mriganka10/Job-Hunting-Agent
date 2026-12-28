@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from html import escape
 
-ASSET_VERSION = "20261228c"
+ASSET_VERSION = "20261228f"
 # Arabic faces are loaded by unicode-range, so English pages
 # download only the Latin files.
 FONTS_URL = (
@@ -74,11 +74,13 @@ _ICONS = {
     "jobs": '<rect x="3.5" y="7" width="17" height="12" rx="2"/><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M3.5 12.5h17"/>',
     "resume": '<path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 7 20z" transform="translate(-1 0)"/><path d="M9 12h6M9 15.5h6M13 3.5v4h4"/>',
     "approvals": '<path d="M4 6.5h16v11H4z"/><path d="m4.5 7 7.5 6 7.5-6"/>',
+    "jd": '<path d="M7 3.5h10a1 1 0 0 1 1 1v15a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z"/><path d="M9 8h6M9 11.5h6M9 15h3"/><circle cx="16.5" cy="16.5" r="2.5"/><path d="m18.5 18.5 2 2"/>',
     "test": '<path d="M8 4h8M9 4v5l-4.5 8.5A1.5 1.5 0 0 0 5.8 20h12.4a1.5 1.5 0 0 0 1.3-2.5L15 9V4"/><path d="M7.5 14h9"/>',
     "interview": '<path d="M12 4a3 3 0 0 1 3 3v4a3 3 0 0 1-6 0V7a3 3 0 0 1 3-3z"/><path d="M6 11a6 6 0 0 0 12 0M12 17v3M9 20h6"/>',
     "progress": '<path d="M4 19h16"/><path d="m5 15 4-4 3 3 6-7"/><path d="M15 7h3v3"/>',
     "privacy": '<path d="M12 3.5 5 6v5.5c0 4.2 3 7.5 7 9 4-1.5 7-4.8 7-9V6z"/><path d="m9 12 2 2 4-4"/>',
     "admin": '<path d="M5 19V11M10 19V5M15 19v-6M20 19V8"/>',
+    "institution": '<path d="M3.5 9.5 12 4.5l8.5 5"/><path d="M5.5 10v8M10 10v8M14 10v8M18.5 10v8"/><path d="M3.5 19.5h17"/>',
     "menu": '<path d="M4 7h16M4 12h16M4 17h16"/>',
     "theme": '<path d="M12 4a8 8 0 1 0 8 8 6 6 0 0 1-8-8z"/>',
     "out": '<path d="M14 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 16l-4-4 4-4M6 12h9"/>',
@@ -111,6 +113,15 @@ def head(title: str) -> str:
     )
 
 
+def _manages_institution(user_email: str) -> bool:
+    try:
+        from .institution_db import admin_institutions
+
+        return bool(admin_institutions(user_email))
+    except Exception:  # the page still renders if the table is not there yet
+        return False
+
+
 def app_shell(
     title: str,
     user_email: str,
@@ -130,6 +141,7 @@ def app_shell(
             _nav_link("/#overview", "Overview", "overview", active, "overview"),
             _nav_link("/#run", "Run &amp; profile", "run", active, "run"),
             _nav_link("/#jobs", "Job leads", "jobs", active, "jobs", '<span class="nav-count hidden" id="nav-jobs-count"></span>'),
+            _nav_link("/#jd", "Job description", "jd", active, "jd"),
             _nav_link("/#resume", "Resume &amp; ATS", "resume", active, "resume"),
             _nav_link("/#approvals", "Approvals", "approvals", active, "approvals", '<span class="nav-count attention hidden" id="nav-approvals-count"></span>'),
         ])
@@ -139,8 +151,11 @@ def app_shell(
             _nav_link("/progress", "Progress reports", "progress", active, "progress"),
         ])
         account = _nav_link("/privacy", "Privacy &amp; my data", "privacy", active, "privacy")
+        if _manages_institution(user_email):
+            account += _nav_link("/institution", "Placement team", "institution", active, "institution")
         if is_admin:
             account += _nav_link("/admin/metrics", "Admin metrics", "admin", active, "admin")
+            account += _nav_link("/admin/institutions", "Institutions", "institution", active, "institutions")
         from .db import account_name
 
         name = account_name(user_email)
@@ -279,7 +294,7 @@ _ESCAPE_JS = r"""
 # ---------------------------------------------------------------------------
 _PROGRESS_BODY = r"""
   <section>
-    <p class="muted" style="max-width:68ch">Daily and weekly trends for your mock tests and mock interviews, for all practice or one job.</p>
+    <p class="muted" style="max-width:68ch">Your resume, practice and applications over time.</p>
     <div class="chips" id="quota" aria-live="polite" style="margin-top:10px"></div>
     <div class="controls" style="margin-top:14px">
       <div><span class="control-label" id="period-label">Period</span>
@@ -287,6 +302,25 @@ _PROGRESS_BODY = r"""
       <label style="flex:1 1 220px;min-width:0;max-width:420px"><span class="control-label">Job</span><select id="job"><option value="">All practice</option></select></label>
       <span class="muted" id="status" role="status"></span>
     </div>
+  </section>
+  <div id="membership-slot" data-membership="notice"></div>
+  <section class="panel journey" aria-labelledby="journey-title">
+    <div class="panel-head"><h2 id="journey-title">Your progress</h2></div>
+    <div class="journey-grid" id="journey"><div class="skeleton" style="height:120px"></div></div>
+  </section>
+  <section class="panel" aria-labelledby="outcomes-title">
+    <div class="panel-head"><div><h2 id="outcomes-title">Applications and offers</h2>
+      <p class="muted">Add what happens with your applications. Offers and placements stay unconfirmed until your placement team confirms them.</p></div></div>
+    <div class="outcome-counts" id="outcome-counts"></div>
+    <form class="outcome-form" id="outcome-form" novalidate autocomplete="off">
+      <label class="field"><span class="field-label">What happened</span><select id="outcome-kind"><option value="application">Applied</option><option value="interview">Interview call</option><option value="offer">Offer</option><option value="placed">Placed (joined)</option></select></label>
+      <label class="field"><span class="field-label">Company</span><input id="outcome-company" maxlength="80"></label>
+      <label class="field"><span class="field-label">Role</span> <span class="field-hint">Optional</span><input id="outcome-role" maxlength="80"></label>
+      <label class="field"><span class="field-label">Date</span> <span class="field-hint">Optional</span><input id="outcome-date" type="date"></label>
+      <div class="outcome-submit"><button class="btn btn-primary" type="submit">Add</button></div>
+      <p class="fill-status warn" id="outcome-error" role="alert"></p>
+    </form>
+    <div id="outcome-list"></div>
   </section>
   <section class="kpis" id="kpis" aria-label="Summary"></section>
   <section class="panel rec" id="recommendation" aria-labelledby="rec-title">
@@ -445,12 +479,73 @@ _PROGRESS_SCRIPT = _ESCAPE_JS + r"""
       }
     }
     loadQuota();
+
+    // ---- Your progress: completion, first vs latest scores, outcomes
+    const KIND_LABEL = { application: 'Applied', interview: 'Interview call', offer: 'Offer', placed: 'Placed' };
+    function scoreCard(title, pair, unit, emptyText) {
+      if (pair.latest === null) return `<div class="journey-card"><span>${escapeHtml(title)}</span><strong>-</strong><small>${escapeHtml(emptyText)}</small></div>`;
+      const change = pair.change === null ? '' : ` <em class="${pair.change > 0 ? 'up' : pair.change < 0 ? 'down' : ''}">${pair.change > 0 ? '+' : ''}${escapeHtml(pair.change)}</em>`;
+      const first = pair.first === null || pair.count < 2 ? 'Your starting score' : `Started at ${pair.first}${unit} on ${String(pair.first_at).slice(0, 10)}`;
+      return `<div class="journey-card"><span>${escapeHtml(title)}</span><strong>${escapeHtml(pair.latest)}${escapeHtml(unit)}${change}</strong><small>${escapeHtml(first)}</small></div>`;
+    }
+    function renderJourney(summary) {
+      const done = summary.completion;
+      const gaps = summary.skills_to_improve || {};
+      const skills = [...(gaps.from_resume_check || []), ...(gaps.from_job_descriptions || [])];
+      document.getElementById('journey').innerHTML = [
+        `<div class="journey-card"><span>Profile and resume</span><strong>${escapeHtml(done.percent)}%</strong><small>${done.missing.length ? `Add: ${escapeHtml(done.missing.join(', '))}. <a href="/#run">Run &amp; profile</a>` : 'Complete'}</small></div>`,
+        scoreCard('Resume score', summary.resume_score, '/100', 'Run the agent to get your first score'),
+        scoreCard('Mock test', summary.mock_test, '%', 'Take a mock test to get your first score'),
+        scoreCard('Mock interview', summary.mock_interview, '/100', 'Take a mock interview to get your first score'),
+        `<div class="journey-card wide"><span>Skills to improve</span>${skills.length ? `<div class="chips">${skills.map((skill) => `<span class="chip">${escapeHtml(skill)}</span>`).join('')}</div>` : '<small>Nothing flagged yet. Run the agent or add a job description to see gaps.</small>'}</div>`,
+      ].join('');
+      renderOutcomes(summary.outcomes);
+    }
+    function renderOutcomes(outcomes) {
+      const counts = outcomes.counts || {};
+      document.getElementById('outcome-counts').innerHTML = ['application', 'interview', 'offer', 'placed'].map((kind) => {
+        const item = counts[kind] || { total: 0, confirmed: 0 };
+        const extra = kind === 'offer' || kind === 'placed' ? `<small>${escapeHtml(item.confirmed)} confirmed</small>` : '';
+        return `<div class="kpi"><span>${escapeHtml(KIND_LABEL[kind])}</span><strong>${escapeHtml(item.total)}</strong>${extra}</div>`;
+      }).join('');
+      const items = outcomes.items || [];
+      document.getElementById('outcome-list').innerHTML = items.length
+        ? `<div class="table-wrap"><table><thead><tr><th>What</th><th>Company</th><th>Role</th><th>Date</th><th>Status</th><th></th></tr></thead><tbody>${items.map((item) => `<tr>
+            <td>${escapeHtml(KIND_LABEL[item.kind] || item.kind)}${item.entered_by === 'placement' ? '<br><small class="faint">Added by your placement team</small>' : ''}</td><td>${escapeHtml(item.company)}</td><td>${escapeHtml(item.role || '-')}</td>
+            <td class="faint">${escapeHtml(item.happened_on || String(item.ts).slice(0, 10))}</td>
+            <td><span class="badge ${item.status === 'confirmed' ? 'good' : ''}">${escapeHtml(item.status === 'confirmed' ? 'Confirmed' : 'Unconfirmed')}</span></td>
+            <td>${item.entered_by === 'student' && item.status !== 'confirmed' ? `<button class="btn btn-sm btn-quiet" type="button" data-outcome-delete="${escapeHtml(item.id)}">Remove</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
+        : '<p class="muted">Nothing added yet.</p>';
+    }
+    async function loadJourney() {
+      try { renderJourney(await api('/api/progress/summary')); }
+      catch (error) { document.getElementById('journey').innerHTML = `<p class="muted">${escapeHtml(error.message)}</p>`; }
+    }
+    document.getElementById('outcome-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const error = document.getElementById('outcome-error');
+      error.textContent = '';
+      try {
+        const outcomes = await api('/api/progress/outcomes', { method: 'POST', body: {
+          kind: document.getElementById('outcome-kind').value, company: document.getElementById('outcome-company').value,
+          role: document.getElementById('outcome-role').value, happened_on: document.getElementById('outcome-date').value } });
+        event.target.reset();
+        renderOutcomes(outcomes);
+      } catch (failure) { error.textContent = failure.message; }
+    });
+    document.getElementById('outcome-list').addEventListener('click', async (event) => {
+      const button = event.target.closest('[data-outcome-delete]');
+      if (!button) return;
+      try { renderOutcomes(await api(`/api/progress/outcomes/${button.dataset.outcomeDelete}`, { method: 'DELETE' })); }
+      catch (failure) { document.getElementById('outcome-error').textContent = failure.message; }
+    });
+    loadJourney();
 """
 
 
 def progress_page(user_email: str, is_admin: bool = False) -> str:
     return app_shell("Progress reports", user_email, _PROGRESS_BODY, active="progress", script=_PROGRESS_SCRIPT,
-                     is_admin=is_admin, extra_head=_PAGE_STYLE)
+                     scripts=("/static/ui/membership.js",), is_admin=is_admin, extra_head=_PAGE_STYLE)
 
 
 # ---------------------------------------------------------------------------
@@ -518,6 +613,8 @@ def privacy_page(user_email: str, purpose: str, retention_days: int, version: st
     <form class="name-row" id="account-name-form"><label class="field" for="account-name-input"><span class="field-label">Full name</span>
       <input id="account-name-input" autocomplete="name" maxlength="80" required></label>
       <button class="btn" type="submit" id="account-name-save">Save</button><span class="muted" id="account-name-status" role="status"></span></form></section>
+  <section class="panel" aria-labelledby="membership-title"><h2 id="membership-title">Your institution</h2>
+    <div id="membership-slot" data-membership="full"><p class="muted">No placement team has invited you. When one does, you choose here whether to share your progress with them.</p></div></section>
   <section class="panel"><h2>Your consent</h2><div id="consent-state"><div class="skeleton" style="height:44px"></div></div></section>
   <section class="two">
     <div class="panel"><h2>Download my data</h2><p class="muted" style="margin-bottom:14px">A JSON file with your profile, runs, job leads, tests, interviews, approval queue and activity log.</p>
@@ -547,7 +644,8 @@ def privacy_page(user_email: str, purpose: str, retention_days: int, version: st
   {controls}
 """
     return app_shell("Privacy & my data", user_email, body, active="privacy",
-                     script=_PRIVACY_SCRIPT if signed_in else "", is_admin=is_admin, extra_head=_PAGE_STYLE)
+                     script=_PRIVACY_SCRIPT if signed_in else "", scripts=("/static/ui/membership.js",) if signed_in else (),
+                     is_admin=is_admin, extra_head=_PAGE_STYLE)
 
 
 # ---------------------------------------------------------------------------

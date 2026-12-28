@@ -82,7 +82,7 @@ def interview_level(years: float | None, title: str = "") -> str:
     return "senior" if value >= 5 else "mid" if value >= 2 else "entry"
 
 
-def build_question_groups(roles: tuple[str, ...], skills: tuple[str, ...], level: str = "mid") -> list[dict]:
+def build_question_groups(roles: tuple[str, ...], skills: tuple[str, ...], level: str = "mid", area: str = "") -> list[dict]:
     """Build a broad, candidate-aware interview bank at the candidate's level.
 
     Entry-level candidates are asked about projects, internships, learning and
@@ -90,9 +90,20 @@ def build_question_groups(roles: tuple[str, ...], skills: tuple[str, ...], level
     candidates also get technical-leadership questions.
     """
     groups = _base_groups(roles, skills)
+    from .interview_business import AREA_GROUPS, BUSINESS_JUDGMENT, REPLACED_TOPICS, business_area
+
+    business = business_area(roles, area)
+    if business:
+        # Consulting, research, marketing, finance, HR, operations and sales
+        # interviews: the area's own questions and business judgment instead of
+        # code review, system design and incident handling.
+        title, tag, questions = AREA_GROUPS[business]
+        replacement = [_group(title, tag, f"area_{business}", list(questions)), _group(*BUSINESS_JUDGMENT[:2], "business_judgment", list(BUSINESS_JUDGMENT[2]))]
+        kept = [group for group in groups if group["topic"] not in REPLACED_TOPICS]
+        groups = [kept[0], *replacement, *kept[1:]] if kept else replacement
     if level == "entry":
         groups = [_ENTRY_REPLACEMENTS.get(group["topic"], lambda g: g)(group) for group in groups]
-    elif level == "senior":
+    elif level == "senior" and not business:
         groups.insert(2, _group("Technical Leadership", "Senior ownership", "technical_leadership", [
             "Tell me about a technical direction you set for a team. How did you get buy-in and how did you measure whether it worked?",
             "Describe how you review designs from other engineers. What do you look for first, and how do you give difficult feedback?",
@@ -374,9 +385,10 @@ def _group(title: str, tag: str, topic: str, questions: list[str]) -> dict:
 
 def _ordered_groups(groups: list[dict], mode: str) -> list[dict]:
     orders = {
-        "quick": ("behavioral", "role", "stakeholder", "delivery", "technical", "coding", "quality", "system"),
-        "standard": ("role", "technical", "coding", "system", "quality", "behavioral", "stakeholder", "delivery"),
-        "deep": ("system", "technical", "coding", "quality", "role", "cloud", "data", "ml", "delivery", "stakeholder", "behavioral"),
+        # "area" and "business" are the business-role groups (interview_business.py).
+        "quick": ("behavioral", "role", "area_", "stakeholder", "business_judgment", "delivery", "technical", "coding", "quality", "system"),
+        "standard": ("role", "area_", "business_judgment", "technical", "coding", "system", "quality", "behavioral", "stakeholder", "delivery"),
+        "deep": ("area_", "system", "technical", "business_judgment", "coding", "quality", "role", "cloud", "data", "ml", "delivery", "stakeholder", "behavioral"),
     }
     terms = orders.get(mode, orders["standard"])
     def priority(group: dict) -> tuple[int, str]:

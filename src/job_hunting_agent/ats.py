@@ -62,7 +62,8 @@ def score_resume(resume: Resume, profile: CandidateProfile) -> AtsReport:
     sections = resume.sections or extract_sections(resume.text)
     jd = profile.job_description.strip()
     role_profile, role_confidence, role_signals = select_role_profile(
-        profile.target_roles,
+        # The job area ("Human Resources", "Finance") also says which family of roles to check against.
+        (*profile.target_roles, profile.job_area) if profile.job_area else profile.target_roles,
         resume.inferred_roles,
         jd,
     )
