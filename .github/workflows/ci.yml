@@ -40,8 +40,10 @@ jobs:
           java-version: "21"
       - name: Install
         run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libjpeg-dev zlib1g-dev
           python -m pip install --upgrade pip
-          pip install -e ".[docs,dev]" pandas pip-audit
+          pip install -r requirements-pillow.txt -e ".[docs,dev]" pandas pip-audit
       - name: Unit and integration tests (SQLite)
         run: python -m pytest -q
       - name: Guardrail and storage tests on PostgreSQL
@@ -55,8 +57,5 @@ jobs:
       - name: Code-question answer keys match real interpreters
         run: python scripts/verify_code_questions.py
       - name: Dependency vulnerability scan
-        # CVE-2026-137940 (Pillow ImageMath integer overflow, medium, local): no
-        # fixed Pillow release exists yet. Pillow comes in only through
-        # reportlab, and this app never calls ImageMath. Remove the ignore as
-        # soon as a fixed Pillow is released, so the scan blocks it again.
-        run: pip-audit --progress-spinner off --skip-editable --ignore-vuln CVE-2026-137940
+
+        run: pip-audit --vulnerability-service osv --progress-spinner off --skip-editable
