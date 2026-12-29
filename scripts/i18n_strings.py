@@ -1097,6 +1097,27 @@ Email being sent	ईमेल भेजा जा रहा है	جارٍ إر
 Written from your resume for this job, so the letter and resume agree.	इस नौकरी के आपके रिज़्यूमे से लिखा गया, ताकि पत्र और रिज़्यूमे मेल खाएँ।	مكتوب من سيرتك لهذه الوظيفة، ليتوافق الخطاب مع السيرة.
 Written from your main resume (no job-specific resume for this job yet).	आपके मुख्य रिज़्यूमे से लिखा गया (इस नौकरी के लिए अभी अलग रिज़्यूमे नहीं है)।	مكتوب من سيرتك الأساسية (لا توجد سيرة خاصة بهذه الوظيفة بعد).
 Saved to Your applications.	आपके आवेदनों में सहेजा गया।	حُفظ في طلباتك.
+Run history	रन इतिहास	سجل التشغيل
+New search	नई खोज	بحث جديد
+Start a new search	नई खोज शुरू करें	ابدأ بحثًا جديدًا
+Every run on this account, newest first. Open one to see its results again.	इस खाते के सभी रन, नए पहले। किसी एक को खोलकर उसके नतीजे फिर देखें।	كل عمليات التشغيل في هذا الحساب، الأحدث أولًا. افتح أيًا منها لترى نتائجه مرة أخرى.
+Open results	नतीजे खोलें	افتح النتائج
+Use these details	ये विवरण इस्तेमाल करें	استخدم هذه التفاصيل
+Run	रन	تشغيل
+On screen now	अभी स्क्रीन पर	المعروض الآن
+Name not given	नाम नहीं दिया गया	لم يُذكر الاسم
+Fresher	फ्रेशर	حديث التخرج
+Show more	और दिखाएँ	عرض المزيد
+No runs yet	अभी कोई रन नहीं	لا توجد عمليات تشغيل بعد
+Upload a resume on Run & profile and run the agent.	रन और प्रोफ़ाइल पर रिज़्यूमे अपलोड करें और एजेंट चलाएँ।	ارفع سيرة ذاتية في صفحة التشغيل والملف الشخصي وشغّل الوكيل.
+Go to Run & profile	रन और प्रोफ़ाइल पर जाएँ	انتقل إلى التشغيل والملف الشخصي
+Runs for	किसके लिए चलता है	يعمل لـ
+Saved profile	सहेजी गई प्रोफ़ाइल	الملف المحفوظ
+New search: upload a resume on Run & profile. Your earlier runs are in Run history.	नई खोज: रन और प्रोफ़ाइल पर रिज़्यूमे अपलोड करें। आपके पिछले रन रन इतिहास में हैं।	بحث جديد: ارفع سيرة ذاتية في صفحة التشغيل والملف الشخصي. عمليات التشغيل السابقة في سجل التشغيل.
+Run once now, or schedule a daily run. To run someone else's resume, start a new search first.	अभी एक बार चलाएँ, या रोज़ का रन तय करें। किसी और का रिज़्यूमे चलाने के लिए पहले नई खोज शुरू करें।	شغّل مرة الآن أو جدول تشغيلًا يوميًا. لتشغيل سيرة ذاتية لشخص آخر، ابدأ بحثًا جديدًا أولًا.
+Showing results for	इनके नतीजे दिखाए जा रहे हैं:	عرض نتائج
+Daily run is on for	रोज़ का रन इनके लिए चालू है:	التشغيل اليومي مفعّل لـ
+Job Hunting Agent: start a new search	जॉब हंटिंग एजेंट: नई खोज शुरू करें	وكيل البحث عن عمل: ابدأ بحثًا جديدًا
 No answers recorded	कोई उत्तर दर्ज नहीं हुआ	لم تُسجَّل أي إجابات
 Edit cover letter	कवर लेटर संपादित करें	تعديل خطاب التقديم
 Edit the letter	पत्र संपादित करें	تعديل الخطاب
@@ -1136,6 +1157,9 @@ when you ask for a cover letter, a review or a coaching note, the text it needs 
 # (English regex, Hindi template, Arabic template). $1 = captured value,
 # translated when it is itself interface text; $L1 = a translated list.
 PATTERNS = [
+    (r"(.+) · ATS score (\d+) · (\d+) job leads", "$1 · ATS स्कोर $2 · $3 नौकरी लीड", "$1 · درجة ATS $2 · $3 فرص عمل"),
+    (r"Your daily run for (.+) finished (.+) with (\d+) job leads\.", "$1 के लिए आपका रोज़ का रन $2 को $3 नौकरी लीड के साथ पूरा हुआ।", "انتهى تشغيلك اليومي لـ $1 في $2 مع $3 فرص عمل."),
+    (r"Your daily run finished (.+) with (\d+) job leads\.", "आपका रोज़ का रन $1 को $2 नौकरी लीड के साथ पूरा हुआ।", "انتهى تشغيلك اليومي في $1 مع $2 فرص عمل."),
     (r"(\d+) words", "$1 शब्द", "$1 كلمة"),
     (r"Signed in as (.+)", "$1 के रूप में साइन इन", "تم تسجيل الدخول باسم $1"),
     (r"Good morning, (.+)", "सुप्रभात, $1", "صباح الخير، $1"),

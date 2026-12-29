@@ -34,7 +34,13 @@ from starlette.concurrency import run_in_threadpool
 from .agent import JobHuntingAgent
 from .config import DEFAULT_PORTALS, AppConfig, ApplicationConfig, EmailConfig, SearchConfig
 from .db import (
+    active_run_id,
+    run_profile_summary,
     active_schedules,
+    clear_user_profile,
+    count_runs,
+    run_history,
+    set_active_run,
     best_mock_test_percent,
     complete_mock_test,
     create_mock_test,
@@ -740,7 +746,12 @@ def verify_otp(request: Request, email: Annotated[str, Form()] = "", otp: Annota
 
 
 @app.post("/api/auth/logout")
-def logout() -> RedirectResponse:
+def logout(job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> RedirectResponse:
+    user_email = current_user_email(job_agent_session)
+    if user_email:
+        # The next sign-in starts with an empty Run & profile form and workspace.
+        # Earlier runs stay in Run history; the daily schedule keeps its own copy.
+        start_new_search(user_email)
     response = RedirectResponse("/login", status_code=303)
     response.delete_cookie(SESSION_COOKIE)
     # Signing out also clears what this site kept in the browser (saved mock-test
@@ -771,16 +782,25 @@ def health_ready() -> JSONResponse:
 @app.get("/api/dashboard")
 def dashboard(job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
     user_email = require_user(job_agent_session)
-    runs = [_run_with_payload_id(run) for run in latest_runs(user_email, limit=1)]
-    latest_run = runs[0] if runs else None
+    pinned = active_run_id(user_email)
+    shown = _active_run(user_email)
+    latest_run = _run_with_payload_id(shown) if shown else None
     scheduler = schedulers.get(user_email)
     scheduler_snapshot = scheduler.snapshot() if scheduler else _persisted_scheduler_snapshot(user_email)
     scheduler_snapshot["history"] = [_run_history_item(latest_run)] if latest_run else []
+    scheduler_snapshot["profile"] = _schedule_profile(user_email)
+    if pinned is not None:
+        # The workspace shows the chosen run only; daily results are listed in Run history.
+        scheduler_snapshot["last_result"] = None
     profile = _profile_for_user(user_email)
     return {
         "profile": profile,
         "account_name": account_name(user_email),
         "latest_run": latest_run,
+        "workspace": "new" if pinned == 0 else "run" if latest_run else "empty",
+        "run_count": count_runs(user_email),
+        "shown_profile": run_profile_summary((shown or {}).get("payload") or {}) if shown else None,
+        "newer_daily_run": _newer_daily_run(user_email, shown) if pinned is not None else None,
         "scheduler": scheduler_snapshot,
         "portal_search_links": portal_search_links(
             _split_csv(profile.get("target_roles", "")), _split_csv(profile.get("locations", "")),
@@ -813,7 +833,103 @@ def update_account_name(
 @app.get("/api/runs")
 def runs(job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
     user_email = require_user(job_agent_session)
-    return {"runs": [_run_with_payload_id(run) for run in latest_runs(user_email, limit=1)]}
+    shown = _active_run(user_email)
+    return {"runs": [_run_with_payload_id(shown)] if shown else []}
+
+
+# ------------------------------------------------------------ workspace and run history
+# The dashboard shows one run at a time (users.active_run_id). "New search" empties the
+# Run & profile form and the workspace; every run stays in Run history with a copy of the
+# profile and resume it used, so it can be opened again or its details reused.
+
+def start_new_search(user_email: str) -> None:
+    clear_user_profile(user_email)
+    set_active_run(user_email, 0)
+
+
+def _active_run(user_email: str) -> dict | None:
+    """The run the workspace shows: the chosen one, none after New search, else the latest."""
+    pinned = active_run_id(user_email)
+    if pinned == 0:
+        return None
+    if pinned is not None:
+        return run_for_user(user_email, pinned)
+    return next(iter(latest_runs(user_email, limit=1)), None)
+
+
+def _schedule_profile(user_email: str) -> dict | None:
+    """Whose profile the daily run uses (its own saved copy, not the form)."""
+    saved = schedule_for_user(user_email)
+    if not saved or not saved.get("active"):
+        return None
+    profile = (saved.get("config_payload") or {}).get("profile") or {}
+    return {"name": str(profile.get("name") or ""), "target_roles": ", ".join(profile.get("target_roles") or ()),
+            "resume_name": Path(str(saved.get("resume_path") or "")).name}
+
+
+def _newer_daily_run(user_email: str, shown: dict | None) -> dict | None:
+    """A daily run that finished after the run on screen, so the dashboard can point to it."""
+    for item in run_history(user_email, limit=5):
+        if shown and int(item["id"]) <= int(shown.get("id") or 0):
+            return None
+        if item.get("trigger") == "scheduled":
+            summary = item.get("profile_summary") or {}
+            return {"run_id": int(item["id"]), "generated_at": str(item.get("generated_at") or ""),
+                    "job_count": int(item.get("job_count") or 0), "name": str(summary.get("name") or "")}
+    return None
+
+
+@app.post("/api/workspace/new")
+def new_search(job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    """Empty the Run & profile form and the workspace, to run someone else's resume."""
+    user_email = require_user(job_agent_session)
+    start_new_search(user_email)
+    metrics.emit("workspace_new_search", user_email=user_email)
+    return {"status": "new"}
+
+
+@app.get("/api/history")
+def history(
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE),
+) -> dict:
+    user_email = require_user(job_agent_session)
+    shown = _active_run(user_email)
+    items = [
+        {"run_id": int(item["id"]), "trigger": item.get("trigger") or "manual", "generated_at": str(item.get("generated_at") or ""),
+         "ats_score": int(item.get("ats_score") or 0), "job_count": int(item.get("job_count") or 0),
+         "profile": item.get("profile_summary") or {}}
+        for item in run_history(user_email, limit=limit, offset=offset)
+    ]
+    return {"runs": items, "total": count_runs(user_email), "active_run_id": int(shown["id"]) if shown else 0,
+            "schedule": _schedule_profile(user_email)}
+
+
+@app.post("/api/history/{run_id}/open")
+def open_history_run(run_id: int, job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    """Show an earlier run on the dashboard (Overview, Job leads, Resume & ATS)."""
+    user_email = require_user(job_agent_session)
+    if not run_for_user(user_email, run_id):
+        raise HTTPException(status_code=404, detail="Run not found.")
+    set_active_run(user_email, run_id)
+    return {"status": "opened", "run_id": run_id}
+
+
+@app.post("/api/history/{run_id}/reuse")
+def reuse_history_run(run_id: int, job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    """Fill Run & profile with the details and resume an earlier run used, and show that run."""
+    user_email = require_user(job_agent_session)
+    run = run_for_user(user_email, run_id)
+    if not run:
+        raise HTTPException(status_code=404, detail="Run not found.")
+    search = (run.get("payload") or {}).get("_search_profile") or {}
+    if not search.get("config") or not (search.get("resume_path") or search.get("resume_uri")):
+        raise HTTPException(status_code=409, detail="This run is older than saved profiles. Open it, or fill in the details again.")
+    save_user_profile(user_email, search["config"], resume_path=str(search.get("resume_path") or ""),
+                      resume_uri=str(search.get("resume_uri") or ""), resume_name=str(search.get("resume_name") or ""))
+    set_active_run(user_email, run_id)
+    return {"status": "reused", "run_id": run_id}
 
 
 @app.get("/api/runs/{run_id}")
@@ -862,7 +978,7 @@ def mock_interview_questions(
 ) -> dict:
     user_email = require_user(job_agent_session)
     profile = _profile_for_user(user_email)
-    latest = next(iter(latest_runs(user_email, limit=1)), None)
+    latest = _active_run(user_email)
     payload = (latest or {}).get("payload") or {}
     interview = _mock_interview_payload(profile, payload)
     job = _mock_test_job(user_email, job_id.strip(), run_id or None) if job_id.strip() else None
@@ -925,7 +1041,7 @@ def start_mock_interview(
     user_email = require_user(job_agent_session)
     enforce_limit("mock_interview", user_email)
     profile = _profile_for_user(user_email)
-    latest = next(iter(latest_runs(user_email, limit=1)), None)
+    latest = _active_run(user_email)
     latest_payload = (latest or {}).get("payload") or {}
     interview = _mock_interview_payload(profile, latest_payload)
     job_id = str(payload.get("job_id") or "").strip()
@@ -1426,7 +1542,7 @@ def _candidate_evidence(user_email: str) -> tuple[list[str], str]:
     """The student's own skills and resume text, for matching a job description."""
     profile = _profile_for_user(user_email)
     skills = list(_split_csv(profile.get("skills", "")))
-    latest = next(iter(latest_runs(user_email, limit=1)), None)
+    latest = _active_run(user_email)
     snapshot = (((latest or {}).get("payload") or {}).get("improved_resume") or {}).get("_resume_snapshot") or {}
     text = str(snapshot.get("text") or "")
     if not text:
@@ -1584,7 +1700,7 @@ def prepare_job_description_resume(item_id: int, job_agent_session: Annotated[st
 
 def _jd_document_inputs(user_email: str) -> tuple[Resume, AtsReport, AppConfig, str]:
     """Resume, ATS report and settings for tailoring: the latest run's, else built from the saved profile."""
-    latest = next(iter(latest_runs(user_email, limit=1)), None)
+    latest = _active_run(user_email)
     payload = (latest or {}).get("payload") or {}
     if ((payload.get("improved_resume") or {}).get("_resume_snapshot") or {}).get("text") and payload.get("_config_snapshot"):
         return _document_inputs(payload)
@@ -1678,6 +1794,16 @@ def usage_this_week(job_agent_session: str | None = Cookie(default=None, alias=S
     """This calendar week's mock interview and mock test usage for the signed-in account."""
     user_email = require_user(job_agent_session)
     return {"usage": quotas.usage_summary(user_email)}
+
+
+@app.get("/history", response_class=HTMLResponse)
+def history_page(job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE), jha_lang: str | None = Cookie(default=None)) -> HTMLResponse:
+    user_email = current_user_email(job_agent_session)
+    if not user_email:
+        return RedirectResponse("/login", status_code=303)
+    from .pages import history_page as render
+
+    return _localized(render(user_email, is_admin=user_email in ADMIN_EMAILS), jha_lang)
 
 
 @app.get("/progress", response_class=HTMLResponse)
@@ -2836,7 +2962,8 @@ async def run_now(
         # Some partner APIs (Careerjet) require the searching user's IP and
         # browser. The context variable is copied into the worker threads.
         REQUEST_CONTEXT.set(_request_context(request))
-        result = await run_in_threadpool(run_agent, str(stored_resume.local_path), config, trigger="manual", user_email=user_email)
+        result = await run_in_threadpool(run_agent, str(stored_resume.local_path), config, trigger="manual", user_email=user_email,
+                                         resume_uri=stored_resume.uri)
     except (ValueError, RuntimeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if stored_resume.uri:
@@ -2967,7 +3094,7 @@ def _require_consent(user_email: str, consent_given: bool) -> None:
     raise HTTPException(status_code=403, detail="Please accept the privacy notice before uploading or processing your resume.")
 
 
-def run_agent(resume_path: str, config: AppConfig, trigger: str = "manual", user_email: str = "") -> dict:
+def run_agent(resume_path: str, config: AppConfig, trigger: str = "manual", user_email: str = "", resume_uri: str = "") -> dict:
     started = time.monotonic()
     start_run_budget(user_email)
     agent = JobHuntingAgent(config)
@@ -2994,6 +3121,13 @@ def run_agent(resume_path: str, config: AppConfig, trigger: str = "manual", user
             "profile": asdict(config.profile),
             "application": asdict(config.application),
         },
+        # The form's details and resume for this run, for Run history ("Use these details").
+        "_search_profile": {
+            "config": _config_payload(config),
+            "resume_path": str(resume_path),
+            "resume_uri": resume_uri,
+            "resume_name": _resume_display_name(resume_path),
+        },
         "portal_submission_note": (
             "Portal applications are prepared as drafts or recruiter emails. "
             "Authenticated LinkedIn/Naukri submission remains adapter-gated because those portals can require login, CAPTCHA, OTP, and screening answers."
@@ -3010,8 +3144,10 @@ def run_agent(resume_path: str, config: AppConfig, trigger: str = "manual", user
             previous = _previous_leads(user_email)
             if previous:
                 result["previous_leads"] = previous
-        result["new_since_last_run"] = _new_since_last_run(user_email, result["jobs"])
+        result["new_since_last_run"] = _new_since_last_run(user_email, result["jobs"], config.profile)
         run_id = record_run(user_email, result)
+        if trigger == "manual":
+            set_active_run(user_email, run_id)
         _record_resume_baseline(user_email, report.score)
         result["run_id"] = run_id
         saved_profile = user_profile(user_email) or {}
@@ -3026,12 +3162,37 @@ def run_agent(resume_path: str, config: AppConfig, trigger: str = "manual", user
     return result
 
 
-def _new_since_last_run(user_email: str, jobs: list[dict]) -> dict:
-    """How many of this run's leads the previous run with leads did not have (by posting link or id)."""
+def _resume_display_name(resume_path: str) -> str:
+    """The uploaded file's name without the time prefix the upload adds."""
+    return re.sub(r"^\d{14}-", "", Path(str(resume_path or "")).name)
+
+
+def _same_candidate(run: dict, profile: CandidateProfile | None) -> bool:
+    """Whether an earlier run was for the same person (email, else name)."""
+    if profile is None:
+        return True
+    summary = run.get("profile_summary") or {}
+    if isinstance(summary, str):
+        try:
+            summary = json.loads(summary) if summary else {}
+        except ValueError:
+            summary = {}
+    if not summary:
+        summary = ((run.get("payload") or {}).get("_config_snapshot") or {}).get("profile") or {}
+    email, name = str(summary.get("email") or "").casefold(), " ".join(str(summary.get("name") or "").split()).casefold()
+    if email and profile.email:
+        return email == profile.email.casefold()
+    return bool(name) and name == " ".join(profile.name.split()).casefold()
+
+
+def _new_since_last_run(user_email: str, jobs: list[dict], profile: CandidateProfile | None = None) -> dict:
+    """How many of this run's leads the same person's previous run with leads did not have (by posting link or id)."""
     def key(job: dict) -> str:
         return str(job.get("url") or f"{job.get('portal')}:{job.get('source_id')}").strip().lower()
 
     for run in latest_runs(user_email, limit=10):
+        if not _same_candidate(run, profile):
+            continue
         earlier = (run.get("payload") or {}).get("jobs") or []
         if earlier:
             seen = {key(job) for job in earlier if isinstance(job, dict)}
@@ -3078,6 +3239,7 @@ def run_scheduled_user(user_email: str) -> dict:
             _config_from_payload(saved["config_payload"]),
             trigger="scheduled",
             user_email=user_email,
+            resume_uri=str(saved.get("resume_uri") or ""),
         )
     except Exception as exc:
         update_schedule_status(user_email, last_error=str(exc))
@@ -3684,7 +3846,8 @@ async def resolve_resume(resume: UploadFile | None, user_email: str) -> StoredOb
     if resume and resume.filename:
         return await save_resume_upload(resume, user_email)
     saved_profile = user_profile(user_email)
-    saved_schedule = schedule_for_user(user_email)
+    # After New search the form is empty on purpose: do not reuse the daily schedule's resume.
+    saved_schedule = schedule_for_user(user_email) if saved_profile is None else None
     resume_path = (saved_profile or {}).get("resume_path") or (saved_schedule or {}).get("resume_path") or ""
     resume_uri = (saved_profile or {}).get("resume_uri") or (saved_schedule or {}).get("resume_uri") or ""
     path = Path(resume_path) if resume_path else Path()
@@ -3724,6 +3887,11 @@ def _save_profile(user_email: str, config: AppConfig, resume: StoredObject) -> N
 def _profile_for_user(user_email: str) -> dict:
     saved = user_profile(user_email)
     scheduled = schedule_for_user(user_email)
+    if saved and not (saved.get("profile_payload") or {}):
+        # After New search or sign-out: an empty form, even when a daily run is scheduled.
+        blank = _blank_profile(user_email)
+        blank["daily_at"] = (scheduled or {}).get("daily_at") or ""
+        return blank
     if saved:
         payload = saved.get("profile_payload") or {}
         view = _profile_view(payload, saved)
@@ -3740,9 +3908,15 @@ def _profile_for_user(user_email: str) -> dict:
         )
         view["daily_at"] = scheduled.get("daily_at") or ""
         return view
+    # A brand-new account: offer the sign-in email, since the first resume is usually the user's own.
+    return {**_blank_profile(user_email), "is_blank": False, "email": normalize_email(user_email)}
+
+
+def _blank_profile(user_email: str) -> dict:
     return {
+        "is_blank": True,
         "name": "",
-        "email": normalize_email(user_email),
+        "email": "",  # after New search or sign-out the form may be for someone else
         "phone": "",
         "linkedin_profile_url": "",
         "naukri_profile_url": "",
@@ -3823,6 +3997,7 @@ def _run_with_payload_id(run: dict) -> dict:
 def _client_run_payload(payload: dict, run_id: int) -> dict:
     client_payload = dict(payload)
     client_payload.pop("_config_snapshot", None)
+    client_payload.pop("_search_profile", None)
     page = paginate_jobs(
         list(payload.get("jobs") or []),
         run_id=run_id,
@@ -6220,6 +6395,7 @@ def _page(user_email: str, profile: dict) -> str:
     body = """
   <section data-view="overview" aria-labelledby="overview-greeting">
     <div id="membership-slot" data-membership="notice"></div>
+    <div id="workspace-note" aria-live="polite"></div>
     <div class="hero-band">
       <div class="ring" id="overview-ring" role="img" aria-label="No ATS score yet"><span>–<small>No score yet</small></span></div>
       <div>
@@ -6251,7 +6427,8 @@ def _page(user_email: str, profile: dict) -> str:
   </section>
 
   <section data-view="run" hidden aria-label="Run and profile">
-    <div class="view-head"><div><h2>Run &amp; profile</h2><p>Run once now, or schedule a daily run.</p></div></div>
+    <div class="view-head"><div><h2>Run &amp; profile</h2><p>Run once now, or schedule a daily run. To run someone else's resume, start a new search first.</p></div>
+      <div class="btn-row"><button class="btn" type="button" data-new-search>New search</button><a class="btn btn-quiet" href="/history">Run history</a></div></div>
     <div class="split-run">
       <form id="agent-form" class="panel" novalidate autocomplete="off" data-has-resume="__HAS_RESUME__">
         <p class="faint form-note" data-i18n="required-note"><span class="req">*</span> Required</p>
@@ -6407,7 +6584,7 @@ def _page(user_email: str, profile: dict) -> str:
   </dialog>
 """
     replacements = {
-        "__PROFILE_EMAIL__": profile.get("email") or user_email,
+        "__PROFILE_EMAIL__": profile.get("email") or ("" if profile.get("is_blank") else user_email),
         "__NAME__": profile.get("name", ""),
         "__PHONE__": profile.get("phone", ""),
         "__SOURCE_COUNT__": str(len(sources)),
@@ -6420,7 +6597,7 @@ def _page(user_email: str, profile: dict) -> str:
         "__TARGET_ROLES__": profile.get("target_roles", ""),
         "__LOCATIONS__": profile.get("locations", ""),
         "__SKILLS__": profile.get("skills", ""),
-        "__EXPERIENCE_YEARS__": str(profile.get("experience_years", 0)),
+        "__EXPERIENCE_YEARS__": "" if profile.get("is_blank") else str(profile.get("experience_years", 0)),
         "__JOB_DESCRIPTION__": profile.get("job_description", ""),
         "__JOB_AREA_OPTIONS__": _job_area_options(profile.get("job_area", "")),
         "__JOB_AREA_OTHER__": _job_area_other(profile.get("job_area", "")),

@@ -1,4 +1,5 @@
 """AI features with a fake OpenAI / Perplexity: model settings, consent, checks on every output."""
+import json
 import uuid
 
 from job_hunting_agent import ai_practice, ai_search, ai_store, ai_writing, db, llm_client, ops_db
@@ -102,6 +103,51 @@ def test_web_search_keeps_only_employer_sites(monkeypatch):
     leads = ai_search.web_search_jobs(intent)
     assert [lead.company for lead in leads] == ["Acme"]
     assert leads[0].portal == "web" and "Experience required: 0-2 years" in leads[0].description
+
+
+def _job(title, company, url):
+    return {"title": title, "company": company, "location": "Kolkata", "url": url, "experience": "0-2 years", "summary": "SQL.", "posted": ""}
+
+
+def test_openai_and_perplexity_job_searches_are_merged(monkeypatch):
+    monkeypatch.setenv("JOB_AGENT_LLM_API_KEY", "k")
+    monkeypatch.setenv("JOB_AGENT_PERPLEXITY_API_KEY", "p")
+    openai_jobs = [_job("Data Analyst", "Acme", "https://boards.greenhouse.io/acme/jobs/1"),
+                   _job("BI Analyst", "Beta", "https://jobs.lever.co/beta/2")]
+    perplexity_jobs = [_job("Data Analyst", "Acme", "https://boards.greenhouse.io/acme/jobs/1/"),   # same link
+                       _job("data analyst", "ACME", "https://acme.example/careers/9"),              # same job, other link
+                       _job("Reporting Analyst", "Gamma", "https://jobs.ashbyhq.com/gamma/3"),
+                       _job("Data Analyst", "Delta", "https://www.naukri.com/job/4")]                 # job board: dropped
+    posts = []
+    monkeypatch.setattr(llm_client, "call_json", lambda *a, **k: {"jobs": openai_jobs})
+    monkeypatch.setattr(ai_search.http_client, "post", lambda url, **k: posts.append(k["json"]) or _Response({
+        "output_text": json.dumps({"jobs": perplexity_jobs}), "usage": {"input_tokens": 80, "output_tokens": 60, "cost": {"total_cost": 0.004}}}))
+    intent = SearchIntent(roles=(f"Data Analyst {uuid.uuid4().hex[:4]}",), skills=("SQL",), locations=("Kolkata",), experience_years=1)
+    leads = ai_search.web_search_jobs(intent)
+    assert [lead.company for lead in leads] == ["Acme", "Beta", "Gamma"]   # taking turns, duplicates dropped
+    assert {lead.source_metadata["search_provider"] for lead in leads} == {"openai", "perplexity"}
+    assert all(lead.portal == "web" and lead.source_metadata["found_by"] == "web" for lead in leads)
+    assert "Naukri" in posts[0]["input"] and "Kolkata" in posts[0]["input"]   # same rules and search data
+    # Cached for 6 hours: a second student with the same search costs no call.
+    ai_search.web_search_jobs(intent)
+    assert len(posts) == 1
+
+
+def test_one_job_search_provider_failing_keeps_the_other(monkeypatch):
+    monkeypatch.setenv("JOB_AGENT_LLM_API_KEY", "k")
+    monkeypatch.setenv("JOB_AGENT_PERPLEXITY_API_KEY", "p")
+    monkeypatch.setattr(llm_client, "call_json", lambda *a, **k: {"jobs": [_job("Data Analyst", "Acme", "https://boards.greenhouse.io/acme/jobs/7")]})
+
+    def down(url, **k):
+        raise ai_search.requests.ConnectionError("down")
+    monkeypatch.setattr(ai_search.http_client, "post", down)
+    intent = SearchIntent(roles=(f"Data Analyst {uuid.uuid4().hex[:4]}",), skills=("SQL",), locations=("Kolkata",), experience_years=1)
+    assert [lead.company for lead in ai_search.web_search_jobs(intent)] == ["Acme"]
+    # Perplexity alone (no OpenAI key) still searches; its own switch turns it off.
+    monkeypatch.delenv("JOB_AGENT_LLM_API_KEY")
+    assert ai_search.job_search_providers() == ["perplexity"]
+    monkeypatch.setenv("JOB_AGENT_PERPLEXITY_JOB_SEARCH", "off")
+    assert ai_search.job_search_providers() == []
 
 
 def test_company_research_from_perplexity_is_cached(monkeypatch):
