@@ -10,7 +10,7 @@
   const timezoneInput = $('daily_timezone');
   const SCHEDULE_TIMEZONE = 'Asia/Kolkata';
   const VIEWS = { overview: 'Overview', run: 'Run & profile', jobs: 'Job leads', jd: 'Job description', resume: 'Resume & ATS', approvals: 'Approvals' };
-  const PORTAL_LABELS = { careers: 'Company career pages', web: 'Company sites (AI web search)', linkedin: 'LinkedIn', naukri: 'Naukri', himalayas: 'Himalayas', remotive: 'Remotive', arbeitnow: 'Arbeitnow', jobicy: 'Jobicy', remoteok: 'Remote OK', adzuna: 'Adzuna', careerjet: 'Careerjet', jooble: 'Jooble', jsearch: 'Google for Jobs', indeed: 'Indeed', foundit: 'Foundit', workindia: 'WorkIndia', shine: 'Shine', glassdoor: 'Glassdoor', timesjobs: 'TimesJobs', apna: 'apna', instahyre: 'Instahyre', cutshort: 'Cutshort', wellfound: 'Wellfound', internshala: 'Internshala', freshersworld: 'Freshersworld', hirist: 'Hirist', iimjobs: 'iimjobs', ziprecruiter: 'ZipRecruiter' };
+  const PORTAL_LABELS = { careers: 'Company career pages', web: 'Company websites', linkedin: 'LinkedIn', naukri: 'Naukri', himalayas: 'Himalayas', remotive: 'Remotive', arbeitnow: 'Arbeitnow', jobicy: 'Jobicy', remoteok: 'Remote OK', adzuna: 'Adzuna', careerjet: 'Careerjet', jooble: 'Jooble', jsearch: 'Google for Jobs', indeed: 'Indeed', foundit: 'Foundit', workindia: 'WorkIndia', shine: 'Shine', glassdoor: 'Glassdoor', timesjobs: 'TimesJobs', apna: 'apna', instahyre: 'Instahyre', cutshort: 'Cutshort', wellfound: 'Wellfound', internshala: 'Internshala', freshersworld: 'Freshersworld', hirist: 'Hirist', iimjobs: 'iimjobs', ziprecruiter: 'ZipRecruiter' };
   const FEEDBACK_REASONS = [['role', 'Wrong role'], ['location', 'Wrong location'], ['seniority', 'Wrong seniority'], ['skills', 'Skills do not match'], ['salary', 'Salary'], ['company', 'Company'], ['duplicate', 'Duplicate'], ['expired', 'Expired / closed'], ['other', 'Other']];
   const ADDITIONS_LABELS = {
     already_listed: 'All supported job skills are already listed',
@@ -455,6 +455,7 @@
     if (payload.run_id && payload.run_id !== activeFeedbackRun) { activeFeedbackRun = payload.run_id; loadFeedback(payload.run_id); }
     if (payload.run_id && payload.run_id !== templateRun) { templateRun = payload.run_id; loadTemplates(payload.run_id); }
     loadApprovals();
+    loadApplications();
   }
 
   // ------------------------------------------------------------- overview
@@ -553,19 +554,112 @@
     return activePayload?.improved_resume?.tailored_statuses?.[job.tailored_resume_id] || {};
   }
 
-  function tailoredControl(job) {
+  // Cover letter files for one job, written from that job's tailored resume (ai_tools.js handles the click).
+  function letterFiles(job) {
+    const data = `data-job="${escapeHtml(jobKey(job))}" data-run-id="${escapeHtml(activePayload?.run_id || '')}" data-company="${escapeHtml(job.company || '')}"`;
+    return `<span class="faint">Cover letter</span><div class="btn-row" style="gap:8px"><button type="button" class="btn btn-sm" style="flex:1" data-cl-file="docx" ${data}>DOCX</button><button type="button" class="btn btn-sm" style="flex:1" data-cl-file="pdf" ${data}>PDF</button></div>`;
+  }
+
+  function tailoredControl(job, { letter = true } = {}) {
     if (!job.tailored_resume_id || !activePayload?.run_id) return '';
     const info = tailoredInfo(job);
     const state = info.status || 'idle';
     const base = `/api/runs/${encodeURIComponent(activePayload.run_id)}/tailored-resumes/${encodeURIComponent(job.tailored_resume_id)}`;
     if (state === 'ready') {
       return `<span class="faint">Tailored resume</span><div class="btn-row" style="gap:8px"><a class="btn btn-sm" style="flex:1" href="${base}/docx">DOCX</a><a class="btn btn-sm" style="flex:1" href="${base}/pdf">PDF</a></div>`
-        + `<button type="button" class="btn btn-sm btn-quiet show-changes" data-artifact-id="${escapeHtml(job.tailored_resume_id)}" data-job="${escapeHtml(jobKey(job))}">What changed in this resume</button>`;
+        + `<button type="button" class="btn btn-sm btn-quiet show-changes" data-artifact-id="${escapeHtml(job.tailored_resume_id)}" data-job="${escapeHtml(jobKey(job))}">What changed in this resume</button>`
+        + (letter ? letterFiles(job) : '');
     }
     const label = state === 'preparing' ? 'Preparing resume…' : state === 'failed' ? 'Retry tailored resume' : 'Prepare tailored resume';
     return `<button type="button" class="btn btn-sm prepare-tailored" data-artifact-id="${escapeHtml(job.tailored_resume_id)}" ${state === 'preparing' ? 'disabled aria-busy="true"' : ''}>${label}</button>`
       + (state === 'failed' && info.error ? `<span class="faint">${escapeHtml(info.error)}</span>` : '');
   }
+
+  // ------------------------------------------------------------- applications
+  let applications = { items: [], waiting: [] };
+  async function loadApplications() {
+    try {
+      const response = await fetch('/api/applications');
+      if (!response.ok) return;
+      applications = await responsePayload(response);
+      renderApplications();
+      if (document.getElementById('jobs-list')?.children.length) renderJobs();
+    } catch (error) { /* the page works without it */ }
+  }
+  const appliedFor = (job) => applications.items.find((item) => item.job_id === jobKey(job));
+  const VIA = { email: 'Email sent by the tool', portal: "On the job's page" };
+  function applyControl(job) {
+    const done = appliedFor(job);
+    if (done) return `<span class="badge good applied-badge">Applied ${escapeHtml(done.applied_on || '')}</span><button type="button" class="btn btn-sm btn-quiet apply-kit" data-job="${escapeHtml(jobKey(job))}">Apply kit</button>`;
+    return `<button type="button" class="btn btn-sm apply-kit" data-job="${escapeHtml(jobKey(job))}">Apply</button>`;
+  }
+  function renderApplications() {
+    const host = document.getElementById('applied-list');
+    if (!host) return;
+    const waiting = (applications.waiting || []).map((item) => `<tr><td><b>${escapeHtml(item.role)}</b><br><small class="faint">${escapeHtml(item.company)}</small></td><td class="faint">-</td><td>${escapeHtml(item.status === 'pending_approval' ? 'Email waiting for your approval' : 'Email being sent')}</td><td></td></tr>`);
+    const done = (applications.items || []).map((item) => `<tr><td><b>${escapeHtml(item.role)}</b><br><small class="faint">${escapeHtml(item.company)}</small></td>
+      <td class="faint">${escapeHtml(item.applied_on)}</td><td>${escapeHtml(VIA[item.via] || 'Applied')}</td>
+      <td>${item.job_url ? `<a href="${escapeHtml(item.job_url)}" target="_blank" rel="noreferrer">Posting</a>` : ''}</td></tr>`);
+    host.innerHTML = waiting.length || done.length
+      ? `<div class="table-wrap"><table><thead><tr><th>Job</th><th>Applied on</th><th>How</th><th></th></tr></thead><tbody>${[...waiting, ...done].join('')}</tbody></table></div>`
+      : '<p class="muted">No applications yet. Use Apply on a job lead: it gives you the resume and cover letter for that job, then records it here.</p>';
+  }
+  let applyJobKey = '';
+  function applyDialogBody(job) {
+    const done = appliedFor(job);
+    const tailored = tailoredControl(job, { letter: false });
+    return `<ol class="apply-steps">
+      <li><h4>Your resume for this job</h4>${tailored || '<p class="muted">This lead has no job-specific resume; your main resume is used.</p>'}</li>
+      <li><h4>Cover letter</h4><p class="muted">Written from the resume for this job.</p>
+        ${letterFiles(job)}
+        <button class="btn btn-sm btn-quiet" type="button" data-cover-letter="${escapeHtml(jobKey(job))}"${activePayload?.run_id ? ` data-run-id="${escapeHtml(activePayload.run_id)}"` : ''} data-title="${escapeHtml(job.title || '')}" data-company="${escapeHtml(job.company || '')}">Edit the letter</button></li>
+      <li><h4>Apply on the job's page</h4><p class="muted">Upload the PDF resume and cover letter there. Job sites do not let tools apply for you.</p>
+        <a class="btn btn-sm btn-primary" href="${escapeHtml(job.url)}" target="_blank" rel="noreferrer">Open the application page</a></li>
+      <li><h4>Record it</h4>${done
+        ? `<p>Applied on ${escapeHtml(done.applied_on)} (${escapeHtml(VIA[done.via] || '')}).</p>${done.via === 'portal' ? '<button class="btn btn-sm btn-quiet" type="button" data-apply-undo>I have not applied</button>' : ''}`
+        : '<button class="btn btn-sm" type="button" data-apply-done>I have applied</button>'}</li>
+    </ol>`;
+  }
+  function openApplyDialog(job) {
+    let dialog = document.getElementById('apply-dialog');
+    if (!dialog) {
+      dialog = document.createElement('dialog');
+      dialog.id = 'apply-dialog';
+      dialog.className = 'drawer';
+      dialog.setAttribute('aria-labelledby', 'apply-title');
+      dialog.innerHTML = '<div class="drawer-head"><h2 id="apply-title" style="font-size:19px"></h2><button class="btn btn-icon btn-quiet" type="button" data-apply-close aria-label="Close">×</button></div><div class="drawer-body" id="apply-body"></div>';
+      document.body.appendChild(dialog);
+      dialog.querySelector('[data-apply-close]').addEventListener('click', () => dialog.close());
+      dialog.addEventListener('click', async (event) => {
+        const current = (activePayload?.jobs || []).find((item) => jobKey(item) === applyJobKey);
+        if (!current) return;
+        try {
+          if (event.target.closest('[data-apply-done]')) {
+            applications = await UI.api('/api/applications', { method: 'POST', body: { job_id: applyJobKey, run_id: activePayload?.run_id || null } });
+            UI.toast('Saved to Your applications.', 'good');
+          } else if (event.target.closest('[data-apply-undo]')) {
+            applications = await UI.api(`/api/applications?job_id=${encodeURIComponent(applyJobKey)}`, { method: 'DELETE' });
+          } else { return; }
+          renderApplications(); renderJobs(); refreshApplyDialog();
+        } catch (error) { UI.toast(error.message, 'bad'); }
+      });
+    }
+    applyJobKey = jobKey(job);
+    dialog.querySelector('#apply-title').textContent = `Apply: ${job.title}${job.company ? ` at ${job.company}` : ''}`;
+    dialog.querySelector('#apply-body').innerHTML = applyDialogBody(job);
+    if (!dialog.open) dialog.showModal();
+  }
+  function refreshApplyDialog() {
+    const dialog = document.getElementById('apply-dialog');
+    const job = (activePayload?.jobs || []).find((item) => jobKey(item) === applyJobKey);
+    if (dialog?.open && job) dialog.querySelector('#apply-body').innerHTML = applyDialogBody(job);
+  }
+  document.addEventListener('click', (event) => {
+    const kit = event.target.closest('.apply-kit');
+    if (!kit) return;
+    const job = (activePayload?.jobs || []).find((item) => jobKey(item) === kit.dataset.job);
+    if (job) openApplyDialog(job);
+  });
 
   function feedbackControl(job, rank) {
     if (!activePayload?.run_id) return '';
@@ -602,7 +696,7 @@
     const run = activePayload?.run_id ? ` data-run-id="${escapeHtml(activePayload.run_id)}"` : '';
     const about = ` data-title="${escapeHtml(job.title || '')}" data-company="${escapeHtml(job.company || '')}"`;
     return `<div class="lead-links"><a href="/mock-test?job=${key}">Mock Test</a><a href="/mock-interview?job=${key}">Mock Interview</a>`
-      + `<button class="link-button" type="button" data-cover-letter="${id}"${run}${about}>Cover letter</button>`
+      + `<button class="link-button" type="button" data-cover-letter="${id}"${run}${about}>Edit cover letter</button>`
       + (job.company ? `<button class="link-button" type="button" data-company-research="${id}"${run}${about}>Company research</button>` : '')
       + `<span class="faint">Link ${escapeHtml(job.link_status || 'unchecked')}</span></div>`;
   }
@@ -632,6 +726,7 @@
       </div>
       <div class="lead-actions">
         <a class="btn btn-primary btn-sm open-job" data-job="${escapeHtml(jobKey(job))}" data-portal="${escapeHtml(job.portal || '')}" data-rank="${rank}" href="${escapeHtml(job.url)}" target="_blank" rel="noreferrer">Open job<span class="sr-only"> (opens in a new tab)</span></a>
+        ${applyControl(job)}
         ${tailoredControl(job)}
         ${practiceLinks(job)}
         ${feedbackControl(job, rank)}
@@ -648,7 +743,7 @@
       + `<td>${escapeHtml(job.company)}</td>`
       + `<td><strong>${escapeHtml(job.match_score || 0)}%</strong><br>${meter(job.match_score)}<div class="chips" style="margin-top:6px">${reasons}</div>${matched}${missing}</td>`
       + `<td>${additionalSkills(job)}</td>`
-      + `<td style="min-width:200px;display:grid;gap:8px"><a class="open-job" data-job="${escapeHtml(jobKey(job))}" data-portal="${escapeHtml(job.portal || '')}" data-rank="${rank}" href="${escapeHtml(job.url)}" target="_blank" rel="noreferrer">Open job</a>${tailoredControl(job)}${practiceLinks(job)}${feedbackControl(job, rank)}</td></tr>`;
+      + `<td style="min-width:200px;display:grid;gap:8px"><a class="open-job" data-job="${escapeHtml(jobKey(job))}" data-portal="${escapeHtml(job.portal || '')}" data-rank="${rank}" href="${escapeHtml(job.url)}" target="_blank" rel="noreferrer">Open job</a>${applyControl(job)}${tailoredControl(job)}${practiceLinks(job)}${feedbackControl(job, rank)}</td></tr>`;
   }
 
   function renderJobs() {
@@ -690,6 +785,7 @@
       : '';
     $('portal-links').innerHTML = portalLinksHtml();
     document.querySelectorAll('#layout-toggle button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.layout === filters.layout)));
+    refreshApplyDialog();
   }
 
   // What each source status means; anything unknown is reported as not answering, never as "no postings".

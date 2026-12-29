@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from html import escape
 
-ASSET_VERSION = "20261228j"
+ASSET_VERSION = "20261229c"
 # Arabic faces are loaded by unicode-range, so English pages
 # download only the Latin files.
 FONTS_URL = (
@@ -305,7 +305,7 @@ _PROGRESS_BODY = r"""
   </section>
   <div id="membership-slot" data-membership="notice"></div>
   <section class="panel ai-coach" aria-labelledby="coach-title" id="coach-panel" hidden>
-    <div class="panel-head"><div><h2 id="coach-title">Your AI coach</h2><p class="muted">Written from your own scores. One note a day.</p></div>
+    <div class="panel-head"><div><h2 id="coach-title">Your coach</h2><p class="muted">Written from your own scores. One note a day.</p></div>
       <button class="btn btn-sm" type="button" id="coach-refresh">Write a new note</button></div>
     <div id="coach"></div>
   </section>
@@ -546,7 +546,7 @@ _PROGRESS_SCRIPT = _ESCAPE_JS + r"""
     });
     loadJourney();
 
-    // ---- AI coach (needs AI features on; the page works without it)
+    // ---- Coach note (optional; the page works without it)
     async function loadCoach(refresh) {
       const panel = document.getElementById('coach-panel');
       const host = document.getElementById('coach');
@@ -554,7 +554,7 @@ _PROGRESS_SCRIPT = _ESCAPE_JS + r"""
       if (!state.available) return;
       panel.hidden = false;
       if (!state.given) {
-        window.JHA_AI.consentBlock(host, () => loadCoach(false));
+        window.JHA_AI.consentBlock(host, () => loadCoach(false), 'Show my plan');
         return;
       }
       host.innerHTML = '<div class="skeleton" style="height:90px"></div>';
@@ -567,7 +567,7 @@ _PROGRESS_SCRIPT = _ESCAPE_JS + r"""
             <div class="journey-card wide"><span>Next 7 days</span><ol class="ai-list">${note.plan.map((item) => `<li>${escapeHtml(item.task)}</li>`).join('')}</ol></div>
           </div>`;
       } catch (error) {
-        if (error.status === 428) window.JHA_AI.consentBlock(host, () => loadCoach(false));
+        if (error.status === 428) window.JHA_AI.consentBlock(host, () => loadCoach(false), 'Show my plan');
         else host.innerHTML = `<p class="muted">${escapeHtml(error.message)}</p>`;
       }
     }
@@ -647,7 +647,7 @@ def privacy_page(user_email: str, purpose: str, retention_days: int, version: st
     <form class="name-row" id="account-name-form"><label class="field" for="account-name-input"><span class="field-label">Full name</span>
       <input id="account-name-input" autocomplete="name" maxlength="80" required></label>
       <button class="btn" type="submit" id="account-name-save">Save</button><span class="muted" id="account-name-status" role="status"></span></form></section>
-  <section class="panel" aria-labelledby="ai-consent-title"><h2 id="ai-consent-title">AI features</h2>
+  <section class="panel" aria-labelledby="ai-consent-title"><h2 id="ai-consent-title">Writing and review help</h2>
     <div id="ai-consent-slot" data-ai-consent="full"></div></section>
   <section class="panel" aria-labelledby="membership-title"><h2 id="membership-title">Your institution</h2>
     <div id="membership-slot" data-membership="full"><p class="muted">No placement team has invited you. When one does, you choose here whether to share your progress with them.</p></div></section>
@@ -671,8 +671,8 @@ def privacy_page(user_email: str, purpose: str, retention_days: int, version: st
     <p style="max-width:72ch">{escape(purpose)}</p>
     <ul class="steps" style="max-width:76ch">
       <li><strong>What we store:</strong> your resume file and text, profile (roles, skills, locations, links), job leads found for you, tailored resumes, mock test and interview answers and scores, and approval decisions.</li>
-      <li><strong>What we never use:</strong> age, gender, religion, caste, marital status, photo or other personal attributes are not used for matching or scoring, and are removed before any AI review.</li>
-      <li><strong>AI services:</strong> only if you turn on AI features below, your resume text, answers and scores are sent to OpenAI to write and review (cover letters, resume bullets, recruiter emails, mock test and interview reviews, coaching); they are not stored by the provider. Job searches and company research send only job titles, skills, locations and company names, to OpenAI and Perplexity.</li>
+      <li><strong>What we never use:</strong> age, gender, religion, caste, marital status, photo or other personal attributes are not used for matching or scoring, and are removed before any review.</li>
+      <li><strong>Writing and review help:</strong> when you ask for a cover letter, a review or a coaching note, the text it needs (resume, answers, scores) is processed by our service providers, who do not keep it. You can turn this off below.</li>
       <li><strong>Retention:</strong> accounts with no sign-in for {int(retention_days)} days are deleted automatically.</li>
       <li><strong>Your rights:</strong> download or delete your data below at any time, or withdraw consent by deleting your account.</li>
     </ul>

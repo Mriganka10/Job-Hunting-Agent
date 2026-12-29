@@ -2415,14 +2415,13 @@ def leave_institution(institution_id: int, job_agent_session: str | None = Cooki
 
 
 # ------------------------------------------------------------ AI features (OpenAI gpt-6-luna, Perplexity)
-AI_CONSENT_MESSAGE = "Allow AI features first: your CV and answers are sent to the AI provider only with your permission."
-AI_PROVIDERS_TEXT = "OpenAI (writing, scoring, practice and job search) and Perplexity (company research)"
+AI_CONSENT_MESSAGE = "Turn on writing and review help on Privacy & my data first."
 
 
 def _ai_ready(group: str, *, personal: bool, user_email: str) -> None:
     """Raise a clear error when an AI feature cannot run for this student."""
     if not llm_client.enabled_for(group):
-        raise HTTPException(status_code=503, detail="AI features are not set up on this server yet.")
+        raise HTTPException(status_code=503, detail="This feature is not available yet.")
     if personal and not llm_client.consent_allows(user_email):
         raise HTTPException(status_code=428, detail=AI_CONSENT_MESSAGE)
 
@@ -2433,7 +2432,7 @@ def get_ai_consent(job_agent_session: str | None = Cookie(default=None, alias=SE
 
     user_email = require_user(job_agent_session)
     return {**ops_db.ai_consent_status(user_email), "available": llm_client.enabled_for(""),
-            "company_research": bool(research_provider()), "providers": AI_PROVIDERS_TEXT}
+            "company_research": bool(research_provider())}
 
 
 @app.post("/api/ai-consent")
@@ -2524,14 +2523,12 @@ def get_cover_letter(job_id: str = "", job_agent_session: str | None = Cookie(de
     return {"letter": saved, "ai": {**ops_db.ai_consent_status(user_email), "available": llm_client.enabled_for("resume")}}
 
 
-@app.post("/api/cover-letters")
-def create_cover_letter(payload: Annotated[dict, Body()], job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
-    """Write a cover letter for one job from the student's CV and notes (Sameer's brief), then check it."""
+def _write_cover_letter(user_email: str, payload: dict) -> dict:
+    """Write and save a cover letter for one job from the job-specific resume and the student's notes."""
     from . import ai_store
     from .ai_search import company_research, research_provider
     from .ai_writing import TONES, cover_letter
 
-    user_email = require_user(job_agent_session)
     _ai_ready("resume", personal=True, user_email=user_email)
     enforce_limit("cover_letter", user_email)
     job_id = str(payload.get("job_id") or "")[:300]
@@ -2562,12 +2559,56 @@ def create_cover_letter(payload: Annotated[dict, Body()], job_agent_session: str
     return saved
 
 
+@app.post("/api/cover-letters")
+def create_cover_letter(payload: Annotated[dict, Body()], job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    """Write a cover letter for one job from the student's CV and notes (Sameer's brief), then check it."""
+    return _write_cover_letter(require_user(job_agent_session), payload)
+
+
+def _cover_letter_file(text: str, company: str, file_format: str, owner_name: str = "") -> Response:
+    from .cover_letter_pdf import docx_bytes, pdf_bytes
+
+    parts = [owner_name, company or "cover-letter"]
+    name = re.sub(r"[^A-Za-z0-9]+", "-", " ".join(part for part in parts if part)).strip("-")[:60] or "cover-letter"
+    if file_format == "pdf":
+        content, media, ext = pdf_bytes(text, f"Cover letter {company or ''}".strip()), "application/pdf", "pdf"
+    else:
+        content, media, ext = docx_bytes(text), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"
+    return Response(content, media_type=media,
+                    headers={"Content-Disposition": f'attachment; filename="{name}-cover-letter.{ext}"', "Cache-Control": "no-store"})
+
+
+@app.get("/api/cover-letters/file")
+def cover_letter_file(job_id: str = "", run_id: int | None = None, format: str = "pdf",
+                      job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> Response:
+    """The cover letter for one job as a PDF or Word file, next to the job's tailored resume.
+
+    Uses the saved letter when it was written from the job-specific resume or edited by the
+    student; otherwise writes one now (formal, English, with company facts when available).
+    """
+    from . import ai_store
+
+    user_email = require_user(job_agent_session)
+    job_id = str(job_id or "")[:300]
+    if not job_id:
+        raise HTTPException(status_code=400, detail="Choose a job first.")
+    saved = ai_store.result(user_email, "cover_letter", job_id)
+    if not saved or not (saved.get("based_on") == "tailored" or saved.get("edited")):
+        saved = _write_cover_letter(user_email, {"job_id": job_id, "run_id": run_id, "use_company_research": True,
+                                                 **({"tone": saved.get("tone"), "language": saved.get("language"),
+                                                     "hiring_manager": saved.get("hiring_manager"),
+                                                     "candidate_notes": saved.get("candidate_notes"),
+                                                     "company_notes": saved.get("company_notes")} if saved else {})})
+    owner = str(_profile_for_user(user_email).get("name") or "")
+    return _cover_letter_file(str(saved.get("cover_letter") or ""), str(saved.get("company") or ""),
+                              "pdf" if str(format).lower() == "pdf" else "docx", owner)
+
+
 @app.post("/api/cover-letters/download")
 def download_cover_letter(payload: Annotated[dict, Body()], job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> Response:
     """The letter as the student edited it, as a PDF or Word file. The edited text is also saved,
     so an email application for this job attaches the version the student approved."""
     from . import ai_store
-    from .cover_letter_pdf import docx_bytes, pdf_bytes
 
     user_email = require_user(job_agent_session)
     text = str(payload.get("text") or "").strip()[:12000]
@@ -2579,13 +2620,8 @@ def download_cover_letter(payload: Annotated[dict, Body()], job_agent_session: s
         if saved and saved.get("cover_letter") != text:
             saved.pop("saved_at", None)
             ai_store.save_result(user_email, "cover_letter", job_id, {**saved, "cover_letter": text, "edited": True})
-    name = re.sub(r"[^A-Za-z0-9]+", "-", str(payload.get("company") or "cover-letter")).strip("-")[:40] or "cover-letter"
-    if str(payload.get("format") or "docx").lower() == "pdf":
-        content, media, ext = pdf_bytes(text, f"Cover letter {payload.get('company') or ''}".strip()), "application/pdf", "pdf"
-    else:
-        content, media, ext = docx_bytes(text), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"
-    return Response(content, media_type=media,
-                    headers={"Content-Disposition": f'attachment; filename="{name}-cover-letter.{ext}"', "Cache-Control": "no-store"})
+    owner = str(_profile_for_user(user_email).get("name") or "")
+    return _cover_letter_file(text, str(payload.get("company") or ""), "pdf" if str(payload.get("format") or "docx").lower() == "pdf" else "docx", owner)
 
 
 @app.post("/api/mock-tests/{test_id}/ai-review")
@@ -2606,7 +2642,7 @@ def mock_test_ai_review(test_id: int, refresh: bool = False, job_agent_session: 
     enforce_limit("ai_review", user_email)
     review = mock_test_review(record)
     if not review:
-        raise HTTPException(status_code=502, detail="The AI review is unavailable right now. Try again in a minute.")
+        raise HTTPException(status_code=502, detail="The review is unavailable right now. Try again in a minute.")
     ai_store.save_result(user_email, "mock_test_review", str(test_id), review)
     return review
 
@@ -2629,7 +2665,7 @@ def progress_coach_endpoint(refresh: bool = False, job_agent_session: str | None
     summary.pop("outcomes", None)  # company names of applications are not needed for coaching
     note = progress_coach(summary)
     if not note:
-        raise HTTPException(status_code=502, detail="The AI coach is unavailable right now. Try again in a minute.")
+        raise HTTPException(status_code=502, detail="Your coach note is unavailable right now. Try again in a minute.")
     ai_store.save_result(user_email, "progress_coach", today, note)
     return note
 
@@ -5295,7 +5331,6 @@ def _mock_interview_page(user_email: str) -> str:
     }}
     function renderScorecard(card) {{
       scorecard.classList.remove('hidden');
-      const mode = card.evaluation_mode === 'hybrid_ai' ? 'AI-assisted evaluation' : 'Evidence-based evaluation';
       const list = (items) => (items || []).map((item) => `<li>${{escapeHtml(item)}}</li>`).join('');
       const rubric = Object.entries(card.rubric || {{}}).map(([name, value]) => `
         <div class="rubric-row">
@@ -5316,7 +5351,7 @@ def _mock_interview_page(user_email: str) -> str:
         <details class="answer-review">
           <summary>Question ${{index + 1}} · ${{escapeHtml(item.category)}} · ${{escapeHtml(item.score)}}/100</summary>
           <p><strong>${{escapeHtml(item.question)}}</strong></p>
-          <p class="muted">${{escapeHtml(item.answer_type === 'code' ? 'Code response · ' + (item.code_language || 'plain text') : item.answer || 'No answer submitted.')}}</p>
+          <p class="muted">${{escapeHtml(item.answered === false ? 'No answer submitted.' : item.answer_type === 'code' ? 'Code response · ' + (item.code_language || 'plain text') : item.answer || 'No answer submitted.')}}</p>
           ${{(item.improvements || []).length ? `<ul class="feedback-list">${{list(item.improvements)}}</ul>` : ''}}
           ${{window.InterviewCoding ? window.InterviewCoding.reviewHtml(item, escapeHtml) : ''}}
         </details>`).join('');
@@ -5324,9 +5359,9 @@ def _mock_interview_page(user_email: str) -> str:
         <div class="score">
           <div class="score-circle" style="--score:${{card.score || 0}}"><span>${{card.score || 0}}</span></div>
           <div>
-            <h2>${{escapeHtml(card.confidence)}} interview readiness</h2>
+            <h2>${{card.answered ? `${{escapeHtml(card.confidence)}} interview readiness` : 'No answers recorded'}}</h2>
             <p class="muted">${{escapeHtml(card.summary)}}</p>
-            <div class="report-meta">${{escapeHtml(mode)}} · ${{escapeHtml(card.answered || 0)}} of ${{escapeHtml(card.question_count || 0)}} answered</div>
+            <div class="report-meta">${{escapeHtml(card.answered || 0)}} of ${{escapeHtml(card.question_count || 0)}} answered</div>
           </div>
         </div>
         <div class="feedback-columns">
@@ -5692,10 +5727,10 @@ _MOCK_TEST_PAGE = r"""<!doctype html>
           </div>
         </div>
         <div class="card hidden" id="ai-review-card" style="margin-top:16px">
-          <h3>AI review</h3>
-          <p class="muted" id="ai-review-intro">Why each wrong answer was wrong, the concept to revise, and a 7-day study plan for your weakest topics.</p>
+          <h3>Review of your mistakes</h3>
+          <p class="muted" id="ai-review-intro">Why each answer was wrong and what to revise.</p>
           <div id="ai-review"></div>
-          <div class="actions" style="margin-top:10px"><button type="button" class="btn" id="ai-review-button">Get my AI review</button></div>
+          <div class="actions" style="margin-top:10px"><button type="button" class="btn" id="ai-review-button">Review my mistakes</button></div>
         </div>
         <div class="card" style="margin-top:16px">
           <h3>Answer review</h3>
@@ -5770,13 +5805,13 @@ _MOCK_TEST_PAGE = r"""<!doctype html>
       if (!response.ok) throw new Error(data.detail || `Request failed (${response.status})`);
       return data;
     }
-    // ---------- AI review of this attempt (optional; needs AI features on)
+    // ---------- Review of this attempt (optional)
     let aiState = null;
     async function setupAiReview(testId) {
       $('ai-review').innerHTML = '';
       $('ai-review-button').dataset.test = testId;
       $('ai-review-button').disabled = false;
-      $('ai-review-button').textContent = 'Get my AI review';
+      $('ai-review-button').textContent = 'Review my mistakes';
       try { aiState = aiState || await api('/api/ai-consent'); } catch (error) { aiState = { available: false }; }
       $('ai-review-card').classList.toggle('hidden', !aiState.available);
     }
@@ -5788,15 +5823,15 @@ _MOCK_TEST_PAGE = r"""<!doctype html>
         const response = await fetch(`/api/mock-tests/${testId}/ai-review`, { method: 'POST', credentials: 'same-origin' });
         const data = await response.json().catch(() => ({}));
         if (response.status === 428) {
-          $('ai-review').innerHTML = `<p>${escapeHtml(data.detail || '')}</p><div class="actions"><button type="button" class="btn" id="ai-allow">Allow AI and continue</button></div>`;
-          $('ai-allow').addEventListener('click', async () => {
+          // Pressing "Review my mistakes" is the permission; record it and ask once more.
+          if (!aiState?.given) {
             await api('/api/ai-consent', { method: 'POST', body: JSON.stringify({ given: true }) });
             aiState = { ...aiState, given: true };
-            loadAiReview(testId);
-          });
-          return;
+            return loadAiReview(testId);
+          }
+          throw new Error(data.detail || 'The review is unavailable right now.');
         }
-        if (!response.ok) throw new Error(data.detail || 'The AI review is unavailable right now.');
+        if (!response.ok) throw new Error(data.detail || 'The review is unavailable right now.');
         $('ai-review').innerHTML = `<p>${escapeHtml(data.summary)}</p>
           ${data.mistakes.length ? `<h4>Your mistakes</h4><ul class="plain">${data.mistakes.map((item) => `<li><strong>Q${escapeHtml(item.number)} · ${escapeHtml(item.concept)}</strong>: ${escapeHtml(item.why)}</li>`).join('')}</ul>` : ''}
           ${data.study_plan.length ? `<h4>7-day study plan</h4><ol>${data.study_plan.map((item) => `<li><strong>${escapeHtml(item.focus)}</strong>: ${escapeHtml(item.task)}</li>`).join('')}</ol>` : ''}
@@ -6185,7 +6220,6 @@ def _page(user_email: str, profile: dict) -> str:
     body = """
   <section data-view="overview" aria-labelledby="overview-greeting">
     <div id="membership-slot" data-membership="notice"></div>
-    <div id="ai-consent-slot" data-ai-consent="notice"></div>
     <div class="hero-band">
       <div class="ring" id="overview-ring" role="img" aria-label="No ATS score yet"><span>–<small>No score yet</small></span></div>
       <div>
