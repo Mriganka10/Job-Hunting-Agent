@@ -287,6 +287,7 @@
         showAccountName();
         if (firstLoad && !accountName) askForName();
         hasConsent = payload.has_consent !== false;
+        renderWorkspaceNote(payload);
         renderScheduler(payload.scheduler);
         latestResult = newerResult(latestResult, payload.scheduler?.last_result);
         const latestStoredRun = payload.latest_run?.payload;
@@ -414,6 +415,38 @@
     return `<p class="daily-result">Last run found ${total} job lead${total === 1 ? '' : 's'}${newPart}. <a href="#jobs">See job leads</a></p>`;
   }
 
+  // Whose results are on screen, or that the workspace is empty after New search,
+  // and a daily run that finished after the run on screen.
+  function renderWorkspaceNote(payload) {
+    const host = $('workspace-note');
+    if (!host) return;
+    const parts = [];
+    const shown = payload.shown_profile;
+    if (payload.workspace === 'new' && payload.run_count) {
+      parts.push(`<div class="notice"><span>New search: upload a resume on Run &amp; profile. Your earlier runs are in Run history.</span>
+        <div class="btn-row"><a class="btn btn-sm btn-primary" href="#run">Run &amp; profile</a><a class="btn btn-sm" href="/history">Run history</a></div></div>`);
+    } else if (shown && shown.name && payload.run_count > 1) {
+      const file = (shown.resume_name || '').replace(/^\d{14}-/, '');
+      parts.push(`<p class="faint">Showing results for <strong>${escapeHtml(shown.name)}</strong>${file ? ` (${escapeHtml(file)})` : ''}. <a href="/history">Run history</a></p>`);
+    }
+    const daily = payload.newer_daily_run;
+    if (daily) {
+      parts.push(`<div class="notice good"><span>Your daily run${daily.name ? ` for ${escapeHtml(daily.name)}` : ''} finished ${escapeHtml(when(daily.generated_at))} with ${escapeHtml(daily.job_count)} job leads.</span>
+        <div class="btn-row"><button class="btn btn-sm btn-primary" type="button" data-open-run="${escapeHtml(daily.run_id)}">Open results</button></div></div>`);
+    }
+    host.innerHTML = parts.join('');
+  }
+  document.addEventListener('click', async (event) => {
+    const button = event.target.closest('[data-open-run]');
+    if (!button) return;
+    button.disabled = true;
+    try {
+      await UI.api(`/api/history/${button.dataset.openRun}/open`, { method: 'POST' });
+      window.location.hash = 'overview';
+      window.location.reload();
+    } catch (error) { UI.toast(error.message, 'bad'); button.disabled = false; }
+  });
+
   function renderScheduler(snapshot) {
     scheduler = snapshot || null;
     const isRunning = scheduler && scheduler.running;
@@ -428,6 +461,11 @@
       ['Next run', scheduleTime(scheduler?.next_run_at, scheduleZone) || 'Not scheduled'],
       ['Last run', when(scheduler?.last_run_at) || 'No run yet'],
     ];
+    if (isRunning && scheduler.profile) {
+      // The daily run always uses the profile saved when it was scheduled, not the form.
+      const p = scheduler.profile;
+      rows.unshift(['Runs for', [p.name, p.target_roles].filter(Boolean).join(' · ') || 'Saved profile']);
+    }
     const today = dailyToday(scheduler, scheduleZone);
     let html = `<p class="muted daily-explainer">${escapeHtml(DAILY_EXPLAINER)}</p>`
       + (today ? `<p class="daily-today"><b>${escapeHtml(today)}</b></p>` : '')

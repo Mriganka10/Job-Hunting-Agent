@@ -1,13 +1,14 @@
-"""AI help for job search (OpenAI, gpt-6-luna by default) and company research (Perplexity).
+"""AI help for job search (OpenAI, gpt-6-luna by default, and Perplexity) and company research (Perplexity).
 
 Three features, each optional and each falling back to the normal search when AI
 is off, over budget or fails:
 
 1. Search titles: the model suggests a few more job titles for the candidate's
    roles and level. Every title is checked (level, job family) before it is searched.
-2. Web search fallback: when a run finds few jobs, the model searches the web for
-   open postings on employers' own careers pages. Every link then goes through the
-   same checks as any other lead (live link, role, level, location, skills).
+2. Web search fallback: when a run finds few jobs, OpenAI and Perplexity both search
+   the web (at the same time) for open postings on employers' own careers pages; the
+   results are merged and de-duplicated. Every link then goes through the same checks
+   as any other lead (live link, role, level, location, skills).
 3. Company research: recent news, funding, products, leadership and hiring trends
    for a lead's company, with sources. Perplexity when its key is set, otherwise
    OpenAI web search. Cached per company and shared by every student.
@@ -18,11 +19,13 @@ locations, years of experience and company names.
 
 from __future__ import annotations
 
+import contextvars
 import json
 import logging
 import os
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
@@ -126,61 +129,127 @@ def _allowed_url(url: str) -> bool:
     return parsed.scheme == "https" and bool(host) and not any(blocked in host for blocked in BLOCKED_HOSTS)
 
 
+_JOB_SEARCH_PROMPT = (
+    "Search the web for job postings that are open now and match the roles, locations and experience below. "
+    "Use only postings on the employer's own careers page or its applicant-tracking system (for example "
+    "Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Workday, Zoho Recruit or Keka). Never return job "
+    "boards or aggregators such as LinkedIn, Naukri, Indeed, Instahyre, Foundit, Glassdoor or Shine. Only "
+    "return postings you actually found, with the exact posting URL; never guess a URL. For each, copy the "
+    "experience the posting asks for and its key requirements in the summary. Prefer postings from the "
+    "last 30 days. Return at most {limit}."
+)
+_JOB_FIELDS = ("title", "company", "location", "url", "experience", "summary", "posted")
+
+
+def job_search_providers() -> list[str]:
+    """Which AI services search for jobs: OpenAI and/or Perplexity, each with its own switch."""
+    if not _on("JOB_AGENT_AI_WEB_SEARCH") or os.getenv("JOB_AGENT_LLM", "on").strip().lower() in {"off", "false", "0"}:
+        return []
+    providers = []
+    if llm_client.enabled_for("search"):
+        providers.append("openai")
+    if os.getenv("JOB_AGENT_PERPLEXITY_API_KEY", "").strip() and _on("JOB_AGENT_PERPLEXITY_JOB_SEARCH"):
+        providers.append("perplexity")
+    return providers
+
+
 def web_search_jobs(intent: SearchIntent, limit: int = 10) -> list[JobLead]:
-    """Open postings on employers' own careers pages, found by AI web search (unverified until checked)."""
-    if not _on("JOB_AGENT_AI_WEB_SEARCH") or not llm_client.enabled_for("search") or not intent.roles:
+    """Open postings on employers' own careers pages, found by AI web search (unverified until checked).
+
+    OpenAI and Perplexity search at the same time; each finds different postings, so
+    both lists are merged, taking turns, and duplicates (same link, or same title at
+    the same company) are dropped. Each provider's answer is cached for 6 hours and
+    shared by every student searching the same roles, places and level.
+    """
+    providers = job_search_providers()
+    if not providers or not intent.roles:
         return []
     locations = list(intent.locations[:3]) or ["India"]
-    key = "websearch:" + ai_store.digest(sorted(r.casefold() for r in intent.query_roles[:4]), sorted(l.casefold() for l in locations), _band(intent.experience_years))
-    stored = ai_store.cached(key, WEB_SEARCH_TTL)
-    jobs = stored.get("jobs") if stored else None
-    if jobs is None:
-        parsed = llm_client.call_json(
-            "web_job_search",
-            instructions=(
-                "Search the web for job postings that are open now and match the roles, locations and experience below. "
-                "Use only postings on the employer's own careers page or its applicant-tracking system (for example "
-                "Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Workday, Zoho Recruit or Keka). Never return job "
-                "boards or aggregators such as LinkedIn, Naukri, Indeed, Instahyre, Foundit, Glassdoor or Shine. Only "
-                "return postings you actually found, with the exact posting URL; never guess a URL. For each, copy the "
-                "experience the posting asks for and its key requirements in the summary. Prefer postings from the "
-                f"last 30 days. Return at most {limit}."
-            ),
-            data={"roles": ", ".join(intent.query_roles[:4]), "locations": ", ".join(locations),
-                  "experience years": f"{intent.experience_years:g}", "skills": ", ".join(intent.skills[:10])},
-            schema={"type": "object", "properties": {"jobs": {"type": "array", "items": {
-                "type": "object",
-                "properties": {"title": {"type": "string"}, "company": {"type": "string"}, "location": {"type": "string"},
-                               "url": {"type": "string"}, "experience": {"type": "string"}, "summary": {"type": "string"},
-                               "posted": {"type": "string"}},
-                "required": ["title", "company", "location", "url", "experience", "summary", "posted"], "additionalProperties": False}}},
-                "required": ["jobs"], "additionalProperties": False},
-            schema_name="web_job_search", group="search",
-            tools=[{"type": "web_search"}], max_tool_calls=int(os.getenv("JOB_AGENT_AI_WEB_SEARCH_MAX_CALLS", "3") or 3),
-            max_output_tokens=2500, timeout=(5, 60),
-        )
-        jobs = [item for item in (parsed or {}).get("jobs", []) if isinstance(item, dict)]
-        if parsed is not None:
-            ai_store.cache(key, {"jobs": jobs})
+    data = {"roles": ", ".join(intent.query_roles[:4]), "locations": ", ".join(locations),
+            "experience years": f"{intent.experience_years:g}", "skills": ", ".join(intent.skills[:10])}
+    digest = ai_store.digest(sorted(r.casefold() for r in intent.query_roles[:4]), sorted(l.casefold() for l in locations), _band(intent.experience_years))
+    if len(providers) == 1:
+        results = [_provider_jobs(providers[0], digest, data, limit)]
+    else:
+        with ThreadPoolExecutor(max_workers=len(providers)) as pool:
+            # Copy the context so the signed-in user (budget, usage records) reaches each thread.
+            futures = [pool.submit(contextvars.copy_context().run, _provider_jobs, name, digest, data, limit) for name in providers]
+            results = [future.result() for future in futures]
     leads: list[JobLead] = []
-    seen: set[str] = set()
-    for item in jobs[:limit]:
-        url = str(item.get("url") or "").strip()
-        title = " ".join(str(item.get("title") or "").split())[:120]
-        company = " ".join(str(item.get("company") or "").split())[:80]
-        if not title or not company or not _allowed_url(url) or url.casefold() in seen:
-            continue
-        seen.add(url.casefold())
-        experience = str(item.get("experience") or "").strip()
-        description = " ".join(part for part in (str(item.get("summary") or "").strip(),
-                                                 f"Experience required: {experience}." if experience else "") if part)
-        leads.append(JobLead(
-            portal="web", title=title, company=company, location=" ".join(str(item.get("location") or "").split())[:120],
-            url=url, description=description[:3000], source_id="web-" + ai_store.digest(url)[:16],
-            source_metadata={"found_by": "web", "source_type": "ai_web_search", "posted_text": str(item.get("posted") or "")[:40],
-                             "provider_attribution": "Found by AI web search on the employer's site"},
-        ))
-    return leads
+    seen_urls: set[str] = set()
+    seen_jobs: set[tuple[str, str]] = set()
+    for index in range(max((len(items) for items in results), default=0)):
+        for provider, items in zip(providers, results):
+            if index >= len(items):
+                continue
+            lead = _web_lead(items[index], provider, seen_urls, seen_jobs)
+            if lead:
+                leads.append(lead)
+    return leads[: limit * len(providers)]
+
+
+def _provider_jobs(provider: str, digest: str, data: dict[str, str], limit: int) -> list[dict]:
+    """One provider's job list for this search, from the cache when it is fresh."""
+    key = ("websearch:" if provider == "openai" else "websearch-perplexity:") + digest
+    stored = ai_store.cached(key, WEB_SEARCH_TTL)
+    if stored and isinstance(stored.get("jobs"), list):
+        return [item for item in stored["jobs"] if isinstance(item, dict)][:limit]
+    try:
+        parsed = _openai_job_search(data, limit) if provider == "openai" else _perplexity_job_search(data, limit)
+    except Exception as exc:  # one provider failing never stops the other
+        logger.info("AI web job search failed (%s, %s)", provider, type(exc).__name__)
+        return []
+    jobs = [item for item in (parsed or {}).get("jobs", []) if isinstance(item, dict)] if isinstance(parsed, dict) else []
+    if parsed is not None:
+        ai_store.cache(key, {"jobs": jobs})
+    return jobs[:limit]
+
+
+def _openai_job_search(data: dict[str, str], limit: int) -> dict | None:
+    return llm_client.call_json(
+        "web_job_search",
+        instructions=_JOB_SEARCH_PROMPT.format(limit=limit),
+        data=data,
+        schema={"type": "object", "properties": {"jobs": {"type": "array", "items": {
+            "type": "object",
+            "properties": {name: {"type": "string"} for name in _JOB_FIELDS},
+            "required": list(_JOB_FIELDS), "additionalProperties": False}}},
+            "required": ["jobs"], "additionalProperties": False},
+        schema_name="web_job_search", group="search",
+        tools=[{"type": "web_search"}], max_tool_calls=int(os.getenv("JOB_AGENT_AI_WEB_SEARCH_MAX_CALLS", "3") or 3),
+        max_output_tokens=2500, timeout=(5, 60),
+    )
+
+
+def _perplexity_job_search(data: dict[str, str], limit: int) -> dict | None:
+    return _perplexity_call(
+        "web_job_search_perplexity",
+        [_JOB_SEARCH_PROMPT.format(limit=limit),
+         'Return only one JSON object: {"jobs": [{"title": "", "company": "", "location": "", "url": "", '
+         '"experience": "", "summary": "", "posted": ""}]}. Use an empty list when you find nothing.'],
+        data, [], data_limit=300,
+    )
+
+
+def _web_lead(item: dict, provider: str, seen_urls: set[str], seen_jobs: set[tuple[str, str]]) -> JobLead | None:
+    url = str(item.get("url") or "").strip()
+    title = " ".join(str(item.get("title") or "").split())[:120]
+    company = " ".join(str(item.get("company") or "").split())[:80]
+    same_job = (title.casefold(), company.casefold())
+    if not title or not company or not _allowed_url(url) or url.casefold().rstrip("/") in seen_urls or same_job in seen_jobs:
+        return None
+    seen_urls.add(url.casefold().rstrip("/"))
+    seen_jobs.add(same_job)
+    experience = str(item.get("experience") or "").strip()
+    description = " ".join(part for part in (str(item.get("summary") or "").strip(),
+                                             f"Experience required: {experience}." if experience else "") if part)
+    return JobLead(
+        portal="web", title=title, company=company, location=" ".join(str(item.get("location") or "").split())[:120],
+        url=url, description=description[:3000], source_id="web-" + ai_store.digest(url)[:16],
+        source_metadata={"found_by": "web", "source_type": "ai_web_search", "search_provider": provider,
+                         "posted_text": str(item.get("posted") or "")[:40],
+                         "provider_attribution": "Found by web search on the employer's site"},
+    )
 
 
 # ----------------------------------------------------------------- 3. company research
@@ -267,16 +336,27 @@ def _clean_research(parsed: Any) -> dict[str, Any] | None:
 
 def _perplexity_json(data: dict[str, str], sources: list[str]) -> dict[str, Any] | None:
     """Perplexity Agent API: one web-grounded answer, asked to return the research JSON."""
+    return _perplexity_call(
+        "company_research",
+        [_RESEARCH_PROMPT, "Return only one JSON object with these keys: " + ", ".join(RESEARCH_SCHEMA["required"])
+         + ". Lists are arrays of short strings."],
+        data, sources,
+    )
+
+
+def _perplexity_call(feature: str, prompt: list[str], data: dict[str, str], sources: list[str], *, data_limit: int = 400) -> dict[str, Any] | None:
+    """One Perplexity Agent API call that returns a JSON object; usage and cost are recorded under `feature`."""
     key = os.getenv("JOB_AGENT_PERPLEXITY_API_KEY", "").strip()
     user = llm_client.CURRENT_USER.get()
+    if not key:
+        return None
     if not llm_client.budget_state(user)["allowed"]:
-        llm_client._emit("company_research", "skipped_budget", user)
+        llm_client._emit(feature, "skipped_budget", user)
         return None
     endpoint = os.getenv("JOB_AGENT_PERPLEXITY_ENDPOINT", "https://api.perplexity.ai/v1/agent").strip()
     body: dict[str, Any] = {"input": "\n\n".join([
-        _RESEARCH_PROMPT, "Return only one JSON object with these keys: " + ", ".join(RESEARCH_SCHEMA["required"])
-        + ". Lists are arrays of short strings.", llm_client.DATA_POLICY,
-        *(llm_client.data_block(label, value, 400) for label, value in data.items())])}
+        *prompt, llm_client.DATA_POLICY,
+        *(llm_client.data_block(label, value, data_limit) for label, value in data.items())])}
     model = os.getenv("JOB_AGENT_PERPLEXITY_MODEL", "").strip()
     if model:
         body["model"] = model
@@ -297,14 +377,14 @@ def _perplexity_json(data: dict[str, str], sources: list[str]) -> dict[str, Any]
         ok = isinstance(parsed, dict)
         return parsed if ok else None
     except (requests.RequestException, ValueError, TypeError, KeyError) as exc:
-        logger.info("Perplexity company research failed (%s)", type(exc).__name__)  # never the URL or key
+        logger.info("Perplexity %s failed (%s)", feature, type(exc).__name__)  # never the URL or key
         return None
     finally:
         try:
-            ops_db.record_llm_usage("company_research", user_email=user, input_tokens=tokens_in, output_tokens=tokens_out, cost_usd=cost, ok=ok)
+            ops_db.record_llm_usage(feature, user_email=user, input_tokens=tokens_in, output_tokens=tokens_out, cost_usd=cost, ok=ok)
         except Exception:
             pass
-        llm_client._emit("company_research", "ok" if ok else "failed", user, latency_ms=round((time.monotonic() - started) * 1000), cost_usd=cost)
+        llm_client._emit(feature, "ok" if ok else "failed", user, latency_ms=round((time.monotonic() - started) * 1000), cost_usd=cost)
 
 
 def _output_text(payload: dict[str, Any]) -> str:

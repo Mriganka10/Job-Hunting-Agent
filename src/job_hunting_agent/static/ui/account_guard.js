@@ -90,4 +90,29 @@
       return response;
     });
   };
+
+  // New search: the logo (top left) and every [data-new-search] button empty the
+  // Run & profile form and the workspace, then open Run & profile. Earlier runs stay
+  // in Run history; the daily run keeps its own profile. Ctrl/Cmd-click still opens
+  // the logo's link in a new tab without clearing anything.
+  let starting = false;
+  document.addEventListener('click', (event) => {
+    const target = event.target.closest && event.target.closest('a.brand, a.ux-nav-brand, [data-new-search]');
+    if (!target) return;
+    if (target.tagName === 'A' && (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0)) return;
+    event.preventDefault();
+    if (starting) return;
+    starting = true;
+    if (target.tagName === 'BUTTON') target.disabled = true;
+    window.fetch('/api/workspace/new', { method: 'POST', credentials: 'same-origin' })
+      .catch(() => null)
+      .then(() => {
+        if (window.location.pathname === '/') {
+          window.location.hash = 'run';
+          window.location.reload();
+        } else {
+          window.location.href = '/#run';
+        }
+      });
+  });
 }());

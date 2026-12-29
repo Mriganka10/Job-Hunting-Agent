@@ -350,6 +350,11 @@ def init_db() -> None:
         _ensure_column(conn, "email_verifications", "detail", "TEXT NOT NULL DEFAULT ''")
         # The name the person registered with; shown in the greeting.
         _ensure_column(conn, "users", "display_name", "TEXT NOT NULL DEFAULT ''")
+        # The run shown on the dashboard: NULL = the latest run (older accounts),
+        # 0 = a fresh, empty workspace, N = run N opened from Run history.
+        _ensure_column(conn, "users", "active_run_id", "INTEGER")
+        # Whose resume and profile a run was for, for Run history (JSON).
+        _ensure_column(conn, "run_records", "profile_summary", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "email_verifications", "display_name", "TEXT NOT NULL DEFAULT ''")
         # Job-specific mock interviews (added later; existing rows default to general practice).
         _ensure_column(conn, "mock_interview_records", "job_id", "TEXT NOT NULL DEFAULT ''")
@@ -741,8 +746,8 @@ def record_run(user_email: str, result: dict[str, Any]) -> int:
             conn,
             """
             INSERT INTO run_records
-            (user_email, trigger, ats_score, job_count, application_summary, output_dir, generated_at, payload, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (user_email, trigger, ats_score, job_count, application_summary, output_dir, generated_at, payload, created_at, profile_summary)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 normalized,
@@ -754,6 +759,7 @@ def record_run(user_email: str, result: dict[str, Any]) -> int:
                 result.get("generated_at", now),
                 _json_dump(result),
                 now,
+                _json_dump(run_profile_summary(result)),
             ),
         )
         run_id = _lastrowid(conn, cursor)
@@ -781,6 +787,95 @@ def record_run(user_email: str, result: dict[str, Any]) -> int:
                 ),
             )
     return int(run_id)
+
+
+def run_profile_summary(result: dict[str, Any]) -> dict[str, Any]:
+    """Who a run was for: name, email, roles, locations, experience, job area and resume file."""
+    search = result.get("_search_profile") or {}
+    config = search.get("config") or {}
+    profile = config.get("profile") or (result.get("_config_snapshot") or {}).get("profile") or {}
+
+    def joined(value: Any) -> str:
+        return ", ".join(str(item) for item in value if item) if isinstance(value, (list, tuple)) else str(value or "")
+
+    return {
+        "name": str(profile.get("name") or ""),
+        "email": str(profile.get("email") or ""),
+        "target_roles": joined(profile.get("target_roles")),
+        "locations": joined(profile.get("locations")),
+        "experience_years": float(profile.get("experience_years") or 0),
+        "job_area": str(profile.get("job_area") or ""),
+        "resume_name": str(search.get("resume_name") or ""),
+        "can_reuse": bool(config and (search.get("resume_path") or search.get("resume_uri"))),
+    }
+
+
+def run_history(user_email: str, limit: int = 50, offset: int = 0) -> list[dict[str, Any]]:
+    """Runs of one account, newest first, without the (large) payloads.
+
+    Runs recorded before profile summaries existed get theirs from the payload once.
+    """
+    normalized = normalize_email(user_email)
+    with connection() as conn:
+        rows = _fetchall(
+            conn,
+            """
+            SELECT id, trigger, ats_score, job_count, generated_at, created_at, profile_summary
+            FROM run_records
+            WHERE user_email = ?
+            ORDER BY id DESC
+            LIMIT ? OFFSET ?
+            """,
+            (normalized, int(limit), int(offset)),
+        )
+        for row in rows:
+            raw = row.get("profile_summary")
+            if raw:
+                row["profile_summary"] = json.loads(raw) if isinstance(raw, str) else raw
+                continue
+            payload_row = _fetchone(conn, "SELECT payload FROM run_records WHERE id = ?", (row["id"],))
+            payload = (payload_row or {}).get("payload")
+            payload = json.loads(payload) if isinstance(payload, str) else dict(payload or {})
+            row["profile_summary"] = run_profile_summary(payload)
+            _execute(conn, "UPDATE run_records SET profile_summary = ? WHERE id = ?", (_json_dump(row["profile_summary"]), row["id"]))
+    return rows
+
+
+def count_runs(user_email: str) -> int:
+    with connection() as conn:
+        row = _fetchone(conn, "SELECT COUNT(*) AS n FROM run_records WHERE user_email = ?", (normalize_email(user_email),))
+    return int((row or {}).get("n") or 0)
+
+
+def active_run_id(user_email: str) -> int | None:
+    """The run the dashboard shows (see users.active_run_id)."""
+    with connection() as conn:
+        row = _fetchone(conn, "SELECT active_run_id FROM users WHERE email = ?", (normalize_email(user_email),))
+    value = (row or {}).get("active_run_id")
+    return None if value is None else int(value)
+
+
+def set_active_run(user_email: str, run_id: int | None) -> None:
+    with connection() as conn:
+        _execute(conn, "UPDATE users SET active_run_id = ? WHERE email = ?",
+                 (None if run_id is None else int(run_id), normalize_email(user_email)))
+
+
+def clear_user_profile(user_email: str) -> None:
+    """Empty the Run & profile form. Runs, their files and the daily schedule stay.
+
+    The row is kept (empty), so the form is not refilled from the daily schedule's copy.
+    """
+    normalized = normalize_email(user_email)
+    now = _serialize_time(utcnow())
+    with connection() as conn:
+        row = _fetchone(conn, "SELECT id FROM user_profiles WHERE user_email = ?", (normalized,))
+        if row:
+            _execute(conn, """UPDATE user_profiles SET profile_payload = ?, resume_path = '', resume_uri = '', resume_name = '',
+                              updated_at = ? WHERE user_email = ?""", (_json_dump({}), now, normalized))
+        else:
+            _execute(conn, """INSERT INTO user_profiles (user_email, profile_payload, resume_path, resume_uri, resume_name, created_at, updated_at)
+                              VALUES (?, ?, '', '', '', ?, ?)""", (normalized, _json_dump({}), now, now))
 
 
 def latest_runs(user_email: str, limit: int = 10) -> list[dict[str, Any]]:

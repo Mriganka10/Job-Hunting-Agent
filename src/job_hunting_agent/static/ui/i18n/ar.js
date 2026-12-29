@@ -1077,6 +1077,27 @@ window.JHA_I18N = {
   "Written from your resume for this job, so the letter and resume agree.": "مكتوب من سيرتك لهذه الوظيفة، ليتوافق الخطاب مع السيرة.",
   "Written from your main resume (no job-specific resume for this job yet).": "مكتوب من سيرتك الأساسية (لا توجد سيرة خاصة بهذه الوظيفة بعد).",
   "Saved to Your applications.": "حُفظ في طلباتك.",
+  "Run history": "سجل التشغيل",
+  "New search": "بحث جديد",
+  "Start a new search": "ابدأ بحثًا جديدًا",
+  "Every run on this account, newest first. Open one to see its results again.": "كل عمليات التشغيل في هذا الحساب، الأحدث أولًا. افتح أيًا منها لترى نتائجه مرة أخرى.",
+  "Open results": "افتح النتائج",
+  "Use these details": "استخدم هذه التفاصيل",
+  "Run": "تشغيل",
+  "On screen now": "المعروض الآن",
+  "Name not given": "لم يُذكر الاسم",
+  "Fresher": "حديث التخرج",
+  "Show more": "عرض المزيد",
+  "No runs yet": "لا توجد عمليات تشغيل بعد",
+  "Upload a resume on Run & profile and run the agent.": "ارفع سيرة ذاتية في صفحة التشغيل والملف الشخصي وشغّل الوكيل.",
+  "Go to Run & profile": "انتقل إلى التشغيل والملف الشخصي",
+  "Runs for": "يعمل لـ",
+  "Saved profile": "الملف المحفوظ",
+  "New search: upload a resume on Run & profile. Your earlier runs are in Run history.": "بحث جديد: ارفع سيرة ذاتية في صفحة التشغيل والملف الشخصي. عمليات التشغيل السابقة في سجل التشغيل.",
+  "Run once now, or schedule a daily run. To run someone else's resume, start a new search first.": "شغّل مرة الآن أو جدول تشغيلًا يوميًا. لتشغيل سيرة ذاتية لشخص آخر، ابدأ بحثًا جديدًا أولًا.",
+  "Showing results for": "عرض نتائج",
+  "Daily run is on for": "التشغيل اليومي مفعّل لـ",
+  "Job Hunting Agent: start a new search": "وكيل البحث عن عمل: ابدأ بحثًا جديدًا",
   "No answers recorded": "لم تُسجَّل أي إجابات",
   "Edit cover letter": "تعديل خطاب التقديم",
   "Edit the letter": "تعديل الخطاب",
@@ -1113,6 +1134,18 @@ window.JHA_I18N = {
   "when you ask for a cover letter, a review or a coaching note, the text it needs (resume, answers, scores) is processed by our service providers, who do not keep it. You can turn this off below.": "عندما تطلب خطاب تقديم أو مراجعة أو ملاحظة تدريب، يعالج مزودو الخدمة لدينا النص اللازم (السيرة الذاتية والإجابات والدرجات) ولا يحتفظون به. يمكنك إيقاف ذلك أدناه."
  },
  "patterns": [
+  [
+   "(.+) · ATS score (\\d+) · (\\d+) job leads",
+   "$1 · درجة ATS $2 · $3 فرص عمل"
+  ],
+  [
+   "Your daily run for (.+) finished (.+) with (\\d+) job leads\\.",
+   "انتهى تشغيلك اليومي لـ $1 في $2 مع $3 فرص عمل."
+  ],
+  [
+   "Your daily run finished (.+) with (\\d+) job leads\\.",
+   "انتهى تشغيلك اليومي في $1 مع $2 فرص عمل."
+  ],
   [
    "(\\d+) words",
    "$1 كلمة"

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from html import escape
 
-ASSET_VERSION = "20261229c"
+ASSET_VERSION = "20261229d"
 # Arabic faces are loaded by unicode-range, so English pages
 # download only the Latin files.
 FONTS_URL = (
@@ -71,6 +71,7 @@ def localize_document(html: str, lang: str) -> str:
 _ICONS = {
     "overview": '<path d="M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-4H4zM14 4v4h6V4z"/>',
     "run": '<circle cx="12" cy="12" r="8"/><path d="M10 8.5v7l5.5-3.5z"/>',
+    "history": '<path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4"/><path d="M12 8v4l3 2"/>',
     "jobs": '<rect x="3.5" y="7" width="17" height="12" rx="2"/><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M3.5 12.5h17"/>',
     "resume": '<path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 7 20z" transform="translate(-1 0)"/><path d="M9 12h6M9 15.5h6M13 3.5v4h4"/>',
     "approvals": '<path d="M4 6.5h16v11H4z"/><path d="m4.5 7 7.5 6 7.5-6"/>',
@@ -140,6 +141,7 @@ def app_shell(
         workspace = "".join([
             _nav_link("/#overview", "Overview", "overview", active, "overview"),
             _nav_link("/#run", "Run &amp; profile", "run", active, "run"),
+            _nav_link("/history", "Run history", "history", active, "history"),
             _nav_link("/#jobs", "Job leads", "jobs", active, "jobs", '<span class="nav-count hidden" id="nav-jobs-count"></span>'),
             _nav_link("/#jd", "Job description", "jd", active, "jd"),
             _nav_link("/#resume", "Resume &amp; ATS", "resume", active, "resume"),
@@ -190,7 +192,7 @@ def app_shell(
         + '<a class="skip-link" href="#content">Skip to content</a>'
         '<div class="shell">'
         '<aside class="sidebar" id="sidebar" aria-label="Main navigation">'
-        f'<a class="brand" href="/" aria-label="Job Hunting Agent home"><span class="brand-mark">{BRAND_MARK}</span>{BRAND_NAME}</a>'
+        f'<a class="brand" href="/" aria-label="Job Hunting Agent: start a new search" title="Start a new search"><span class="brand-mark">{BRAND_MARK}</span>{BRAND_NAME}</a>'
         f'{nav}<div class="sidebar-foot">{foot}</div></aside>'
         '<div class="main"><header class="topbar">'
         f'<button class="btn btn-icon menu-button" id="menu-button" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="Open navigation">{icon("menu")}</button>'
@@ -580,6 +582,97 @@ _PROGRESS_SCRIPT = _ESCAPE_JS + r"""
 def progress_page(user_email: str, is_admin: bool = False) -> str:
     return app_shell("Progress reports", user_email, _PROGRESS_BODY, active="progress", script=_PROGRESS_SCRIPT,
                      scripts=("/static/ui/membership.js", "/static/ui/ai_tools.js"), is_admin=is_admin, extra_head=_PAGE_STYLE)
+
+
+# ---------------------------------------------------------------------------
+# Run history: every run of this account, with whose profile it was for
+# ---------------------------------------------------------------------------
+_HISTORY_BODY = """
+<div class="view-head"><div><p>Every run on this account, newest first. Open one to see its results again.</p></div>
+  <div class="btn-row"><button class="btn btn-primary" type="button" data-new-search>New search</button></div></div>
+<div id="history-schedule" style="margin-top:14px"></div>
+<section class="panel" aria-labelledby="history-title" style="margin-top:14px"><h2 id="history-title" class="sr-only">Runs</h2>
+  <div id="history-list" aria-live="polite"><p class="muted">Loading…</p></div>
+  <div class="btn-row" style="margin-top:12px"><button class="btn btn-sm hidden" type="button" id="history-more">Show more</button></div>
+</section>
+"""
+
+_HISTORY_SCRIPT = _ESCAPE_JS + r"""
+    const list = document.getElementById('history-list');
+    const more = document.getElementById('history-more');
+    let offset = 0, rows = [], activeId = 0;
+    const PAGE = 50;
+    function when(value) {
+      const date = new Date(value);
+      return Number.isNaN(date.getTime()) ? String(value || '') : date.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+    }
+    function row(item) {
+      const p = item.profile || {};
+      const who = p.name || 'Name not given';
+      const details = [p.target_roles, p.locations, p.experience_years ? `${p.experience_years} yrs` : 'Fresher', p.resume_name].filter(Boolean);
+      const shown = item.run_id === activeId;
+      return `<article class="history-row${shown ? ' is-active' : ''}">
+        <div class="history-main">
+          <div class="history-title"><strong>${escapeHtml(who)}</strong>
+            <span class="badge ${item.trigger === 'scheduled' ? 'info' : ''}">${item.trigger === 'scheduled' ? 'Daily run' : 'Run'}</span>
+            ${shown ? '<span class="badge good">On screen now</span>' : ''}</div>
+          <p class="muted">${details.map(escapeHtml).join(' · ')}</p>
+          <p class="faint">${escapeHtml(when(item.generated_at))} · ATS score ${escapeHtml(item.ats_score)} · ${escapeHtml(item.job_count)} job leads</p>
+        </div>
+        <div class="btn-row history-actions">
+          <button class="btn btn-sm btn-primary" type="button" data-open="${item.run_id}">Open results</button>
+          ${p.can_reuse ? `<button class="btn btn-sm" type="button" data-reuse="${item.run_id}">Use these details</button>` : ''}
+        </div></article>`;
+    }
+    function render(total) {
+      list.innerHTML = rows.length ? rows.map(row).join('')
+        : '<div class="empty"><strong>No runs yet</strong><p class="muted">Upload a resume on Run &amp; profile and run the agent.</p><a class="btn btn-primary btn-sm" href="/#run">Go to Run &amp; profile</a></div>';
+      more.classList.toggle('hidden', rows.length >= total);
+    }
+    async function load() {
+      try {
+        const data = await api(`/api/history?limit=${PAGE}&offset=${offset}`);
+        activeId = data.active_run_id || 0;
+        rows = rows.concat(data.runs || []);
+        offset = rows.length;
+        render(data.total || 0);
+        const s = data.schedule;
+        document.getElementById('history-schedule').innerHTML = s
+          ? `<div class="notice">Daily run is on for <strong>${escapeHtml(s.name || 'this profile')}</strong>${s.target_roles ? ` (${escapeHtml(s.target_roles)})` : ''}${s.resume_name ? ` with ${escapeHtml(s.resume_name.replace(/^\d{14}-/, ''))}` : ''}. It always uses this profile, whatever is in the form.</div>`
+          : '';
+      } catch (error) {
+        list.innerHTML = `<div class="notice bad">${escapeHtml(error.message)}</div>`;
+      }
+    }
+    more.addEventListener('click', load);
+    list.addEventListener('click', async (event) => {
+      const open = event.target.closest('[data-open]');
+      const reuse = event.target.closest('[data-reuse]');
+      const button = open || reuse;
+      if (!button) return;
+      button.disabled = true;
+      try {
+        if (open) { await api(`/api/history/${open.dataset.open}/open`, { method: 'POST' }); window.location.href = '/#overview'; }
+        else { await api(`/api/history/${reuse.dataset.reuse}/reuse`, { method: 'POST' }); window.location.href = '/#run'; }
+      } catch (error) { UI.toast(error.message, 'bad'); button.disabled = false; }
+    });
+    load();
+"""
+
+_HISTORY_STYLE = """<style>
+  .ux .history-row { display:flex; gap:16px; align-items:center; justify-content:space-between; padding:14px 0; border-top:1px solid var(--line); }
+  .ux .history-row:first-child { border-top:0; }
+  .ux .history-row.is-active .history-title strong { color:var(--accent); }
+  .ux .history-title { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .ux .history-main p { margin:4px 0 0; }
+  .ux .history-actions { flex:0 0 auto; }
+  @media (max-width: 720px) { .ux .history-row { flex-direction:column; align-items:flex-start; } }
+</style>"""
+
+
+def history_page(user_email: str, is_admin: bool = False) -> str:
+    return app_shell("Run history", user_email, _HISTORY_BODY, active="history", script=_HISTORY_SCRIPT,
+                     is_admin=is_admin, extra_head=_HISTORY_STYLE)
 
 
 # ---------------------------------------------------------------------------
