@@ -426,7 +426,7 @@ We use your resume and profile only to score ATS readiness, find matching jobs, 
 What we store:	हम क्या संग्रहित करते हैं:	ما نخزّنه:
 your resume file and text, profile (roles, skills, locations, links), job leads found for you, tailored resumes, mock test and interview answers and scores, and approval decisions.	आपकी रिज़्यूमे फ़ाइल और टेक्स्ट, प्रोफ़ाइल (भूमिकाएँ, कौशल, स्थान, लिंक), आपके लिए मिली जॉब लीड्स, अनुकूलित रिज़्यूमे, मॉक टेस्ट और इंटरव्यू के उत्तर और स्कोर, और स्वीकृति के निर्णय।	ملف سيرتك ونصها، والملف الشخصي (الأدوار والمهارات والمواقع والروابط)، وفرص العمل التي وُجدت لك، والسير المخصصة، وإجابات الاختبارات والمقابلات ودرجاتها، وقرارات الموافقة.
 What we never use:	हम क्या कभी उपयोग नहीं करते:	ما لا نستخدمه أبدًا:
-age, gender, religion, caste, marital status, photo or other personal attributes are not used for matching or scoring, and are removed before any AI review.	उम्र, लिंग, धर्म, जाति, वैवाहिक स्थिति, फ़ोटो या अन्य निजी विशेषताएँ मिलान या स्कोरिंग में उपयोग नहीं होतीं, और किसी भी AI समीक्षा से पहले हटा दी जाती हैं।	لا يُستخدم العمر أو الجنس أو الدين أو الطائفة أو الحالة الاجتماعية أو الصورة أو أي سمات شخصية أخرى في المطابقة أو التقييم، وتُحذف قبل أي مراجعة بالذكاء الاصطناعي.
+age, gender, religion, caste, marital status, photo or other personal attributes are not used for matching or scoring, and are removed before any review.	उम्र, लिंग, धर्म, जाति, वैवाहिक स्थिति, फ़ोटो या अन्य निजी विशेषताएँ मिलान या स्कोरिंग में उपयोग नहीं होतीं, और किसी भी समीक्षा से पहले हटा दी जाती हैं।	لا يُستخدم العمر أو الجنس أو الدين أو الطائفة أو الحالة الاجتماعية أو الصورة أو أي سمات شخصية أخرى في المطابقة أو التقييم، وتُحذف قبل أي مراجعة.
 AI services:	AI सेवाएँ:	خدمات الذكاء الاصطناعي:
 when enabled, parts of your resume or answers are sent to an AI provider for feedback, without storing them at the provider.	चालू होने पर, फ़ीडबैक के लिए आपके रिज़्यूमे या उत्तरों के हिस्से AI प्रदाता को भेजे जाते हैं, प्रदाता के पास संग्रहित किए बिना।	عند التفعيل، تُرسل أجزاء من سيرتك أو إجاباتك إلى مزوّد ذكاء اصطناعي للحصول على ملاحظات، دون تخزينها لدى المزوّد.
 Retention:	संग्रहण अवधि:	الاحتفاظ:
@@ -1097,11 +1097,46 @@ Email being sent	ईमेल भेजा जा रहा है	جارٍ إر
 Written from your resume for this job, so the letter and resume agree.	इस नौकरी के आपके रिज़्यूमे से लिखा गया, ताकि पत्र और रिज़्यूमे मेल खाएँ।	مكتوب من سيرتك لهذه الوظيفة، ليتوافق الخطاب مع السيرة.
 Written from your main resume (no job-specific resume for this job yet).	आपके मुख्य रिज़्यूमे से लिखा गया (इस नौकरी के लिए अभी अलग रिज़्यूमे नहीं है)।	مكتوب من سيرتك الأساسية (لا توجد سيرة خاصة بهذه الوظيفة بعد).
 Saved to Your applications.	आपके आवेदनों में सहेजा गया।	حُفظ في طلباتك.
+No answers recorded	कोई उत्तर दर्ज नहीं हुआ	لم تُسجَّل أي إجابات
+Edit cover letter	कवर लेटर संपादित करें	تعديل خطاب التقديم
+Edit the letter	पत्र संपादित करें	تعديل الخطاب
+Written from the resume for this job.	इस नौकरी के रिज़्यूमे से लिखा गया।	مكتوب من السيرة الذاتية لهذه الوظيفة.
+Preparing…	तैयार हो रहा है…	جارٍ التحضير…
+Could not create the cover letter.	कवर लेटर नहीं बन सका।	تعذّر إنشاء خطاب التقديم.
+Choose a job first.	पहले कोई नौकरी चुनें।	اختر وظيفة أولًا.
+The cover letter could not be written right now. Try again in a minute.	कवर लेटर अभी नहीं लिखा जा सका। एक मिनट में फिर कोशिश करें।	تعذّرت كتابة خطاب التقديم الآن. حاول مرة أخرى بعد دقيقة.
+Continue	जारी रखें	متابعة
+Options	विकल्प	الخيارات
+Your coach	आपका कोच	مدربك
+Show my plan	मेरी योजना दिखाएँ	اعرض خطتي
+Writing and review help	लेखन और समीक्षा सहायता	المساعدة في الكتابة والمراجعة
+Write cover letters and review my practice for me	मेरे लिए कवर लेटर लिखें और मेरे अभ्यास की समीक्षा करें	اكتب خطابات التقديم وراجع تدريبي
+Turned on.	चालू किया गया।	تم التشغيل.
+Turned off.	बंद किया गया।	تم الإيقاف.
+Name, if you know it	नाम, अगर आप जानते हैं	الاسم إن كنت تعرفه
+Anything the letter should mention that is not in your CV	कोई भी बात जो पत्र में होनी चाहिए पर आपके CV में नहीं है	أي شيء يجب أن يذكره الخطاب وليس في سيرتك الذاتية
+Add facts about the company	कंपनी के बारे में तथ्य जोड़ें	أضف معلومات عن الشركة
+How your CV matches this job	आपका CV इस नौकरी से कैसे मेल खाता है	مدى تطابق سيرتك الذاتية مع هذه الوظيفة
+Check key facts on the company's website.	कंपनी की वेबसाइट पर मुख्य तथ्य जाँचें।	تحقق من المعلومات المهمة على موقع الشركة.
+Review of your mistakes	आपकी गलतियों की समीक्षा	مراجعة أخطائك
+Why each answer was wrong and what to revise.	हर उत्तर क्यों गलत था और क्या दोहराना है।	لماذا كانت كل إجابة خاطئة وما الذي تراجعه.
+Review my mistakes	मेरी गलतियों की समीक्षा करें	راجع أخطائي
+The review is unavailable right now.	समीक्षा अभी उपलब्ध नहीं है।	المراجعة غير متاحة الآن.
+The review is unavailable right now. Try again in a minute.	समीक्षा अभी उपलब्ध नहीं है। एक मिनट में फिर कोशिश करें।	المراجعة غير متاحة الآن. حاول مرة أخرى بعد دقيقة.
+Your coach note is unavailable right now. Try again in a minute.	आपका कोच नोट अभी उपलब्ध नहीं है। एक मिनट में फिर कोशिश करें।	ملاحظة مدربك غير متاحة الآن. حاول مرة أخرى بعد دقيقة.
+Company websites	कंपनी वेबसाइटें	مواقع الشركات
+Cover letters are not available yet.	कवर लेटर अभी उपलब्ध नहीं हैं।	خطابات التقديم غير متاحة بعد.
+Not available on this site yet.	इस साइट पर अभी उपलब्ध नहीं है।	غير متاح على هذا الموقع بعد.
+This feature is not available yet.	यह सुविधा अभी उपलब्ध नहीं है।	هذه الميزة غير متاحة بعد.
+Turn on writing and review help on Privacy & my data first.	पहले गोपनीयता और मेरा डेटा पर लेखन और समीक्षा सहायता चालू करें।	فعّل المساعدة في الكتابة والمراجعة من صفحة الخصوصية وبياناتي أولًا.
+Writing and review help:	लेखन और समीक्षा सहायता:	المساعدة في الكتابة والمراجعة:
+when you ask for a cover letter, a review or a coaching note, the text it needs (resume, answers, scores) is processed by our service providers, who do not keep it. You can turn this off below.	जब आप कवर लेटर, समीक्षा या कोचिंग नोट माँगते हैं, तो उसके लिए ज़रूरी टेक्स्ट (रिज़्यूमे, उत्तर, स्कोर) हमारे सेवा प्रदाता प्रोसेस करते हैं, जो उसे नहीं रखते। आप इसे नीचे बंद कर सकते हैं।	عندما تطلب خطاب تقديم أو مراجعة أو ملاحظة تدريب، يعالج مزودو الخدمة لدينا النص اللازم (السيرة الذاتية والإجابات والدرجات) ولا يحتفظون به. يمكنك إيقاف ذلك أدناه.
 """
 
 # (English regex, Hindi template, Arabic template). $1 = captured value,
 # translated when it is itself interface text; $L1 = a translated list.
 PATTERNS = [
+    (r"(\d+) words", "$1 शब्द", "$1 كلمة"),
     (r"Signed in as (.+)", "$1 के रूप में साइन इन", "تم تسجيل الدخول باسم $1"),
     (r"Good morning, (.+)", "सुप्रभात, $1", "صباح الخير، $1"),
     (r"Good afternoon, (.+)", "नमस्कार, $1", "مساء الخير، $1"),

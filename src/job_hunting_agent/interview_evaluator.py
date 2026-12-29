@@ -9,7 +9,11 @@ from typing import Any
 
 
 DIMENSIONS = ("Communication", "Technical accuracy", "Confidence", "Problem solving")
-EVALUATOR_VERSION = "interview-evaluator-v1"
+EVALUATOR_VERSION = "interview-evaluator-v2"
+# A spoken answer needs at least this many words to count (shorter is microphone noise: "okay", "hmm yes").
+MIN_SPOKEN_WORDS = 4
+# Short answers earn marks in proportion to their length, up to this many words.
+FULL_CREDIT_WORDS = 35
 
 
 def evaluate_interview(
@@ -33,10 +37,11 @@ def evaluate_interview(
         text = str(answer.get("answer") or "").strip()
         fingerprint = _normal_text(text)
         repeated = bool(fingerprint and fingerprint in seen)
-        if fingerprint:
+        item = _evaluate_answer(question_item, answer, text, repeated)
+        if item["answered"]:
             seen.add(fingerprint)
             answered += 1
-        evaluated.append(_evaluate_answer(question_item, answer, text, repeated))
+        evaluated.append(item)
 
     rubric = (
         {
@@ -65,25 +70,34 @@ def _evaluate_answer(question_item: dict, answer: dict, text: str, repeated: boo
     coding = question_item.get("coding") if isinstance(question_item.get("coding"), dict) else None
     test_results = _test_results(answer.get("test_results"), coding)
     coding_feedback: list[str] = []
-    if not text:
+    blank = _blank_reason(text, question, code_mode, coding)
+    if blank:
+        # Nothing the candidate said or wrote: no marks, and it does not count as answered.
         rubric = {dimension: 0 for dimension in DIMENSIONS}
+        if blank != "empty":
+            coding_feedback = [BLANK_FEEDBACK[blank]]
     elif coding:
         rubric, coding_feedback = _coding_problem_rubric(text, coding, test_results)
     elif code_mode:
         rubric = _code_rubric(text, question)
     else:
         rubric = _spoken_rubric(text, question)
-    if repeated:
+        words = len(re.findall(r"[A-Za-z0-9+#']+", text))
+        if words < FULL_CREDIT_WORDS:
+            rubric = {dimension: round(value * words / FULL_CREDIT_WORDS) for dimension, value in rubric.items()}
+    if repeated and not blank:
         rubric = {dimension: min(score, 45) for dimension, score in rubric.items()}
 
     score = round(sum(rubric.values()) / len(DIMENSIONS))
     strongest = max(rubric, key=rubric.get)
     weakest = min(rubric, key=rubric.get)
-    strengths = [_positive_feedback(strongest)] if text and rubric[strongest] >= 65 else []
-    improvements = [_corrective_feedback(weakest, code_mode)] if rubric[weakest] < 70 else []
+    strengths = [_positive_feedback(strongest)] if not blank and rubric[strongest] >= 65 else []
+    improvements = [_corrective_feedback(weakest, code_mode)] if rubric[weakest] < 70 and not blank else []
+    if blank == "empty":
+        improvements = ["No answer was given for this question."]
     if coding_feedback:
         improvements = [*coding_feedback, *improvements]
-    if repeated:
+    if repeated and not blank:
         improvements.insert(
             0,
             "Do not reuse the same response for different questions; answer the specific prompt with distinct evidence.",
@@ -97,12 +111,47 @@ def _evaluate_answer(question_item: dict, answer: dict, text: str, repeated: boo
         "answer_type": "code" if code_mode else "text",
         "code_language": str(answer.get("code_language") or question_item.get("editor_language") or ""),
         "score": score,
+        "answered": not blank,
         "rubric": rubric,
         "signals": strengths,
         "improvements": improvements[:3],
         **({"test_results": test_results} if test_results else {}),
         **({"problem_id": coding.get("problem_id"), "model_solution": _model_solution(coding)} if coding else {}),
     }
+
+
+BLANK_FEEDBACK = {
+    "starter": "The starter code was submitted without a solution. Even a brute-force answer scores better than an empty one.",
+    "placeholder": "Only placeholder code was submitted. Write the logic, even a simple version, so it can be scored.",
+    "too_short": "The answer was too short to score. Answer in a few full sentences: situation, what you did, and the result.",
+    "echo": "The recording picked up the question, not your answer. Use headphones or type your answer.",
+}
+
+
+def _blank_reason(text: str, question: str, code_mode: bool, coding: dict[str, Any] | None) -> str:
+    """Why an answer is really no answer ("" when it is a real attempt)."""
+    if not text.strip():
+        return "empty"
+    lower = text.casefold()
+    if coding:
+        starter = str(coding.get("starter_code") or "")
+        lines = [line for line in text.splitlines() if line.strip()]
+        if _normal_text(text) == _normal_text(starter) or (
+            re.search(r"write your solution here|your code here|\btodo\b", lower) and len(lines) <= len(starter.splitlines()) + 1
+        ):
+            return "starter"
+        return ""
+    if code_mode:
+        meaningful = re.sub(r"(#|//|--).*$|/\*.*?\*/", "", text, flags=re.M | re.S)
+        meaningful = re.sub(r"\b(todo|fixme|pass|your code here|write your (solution|query) here)\b", "", meaningful, flags=re.I)
+        return "placeholder" if len(re.findall(r"[A-Za-z0-9_]+", meaningful)) < 3 else ""
+    words = re.findall(r"[a-z0-9+#']+", lower)
+    if len(words) < MIN_SPOKEN_WORDS:
+        return "too_short"
+    question_words = set(re.findall(r"[a-z0-9+#']+", question.casefold()))
+    if question_words and sum(word in question_words for word in words) / len(words) >= 0.8:
+        return "echo"  # the microphone heard the interviewer's voice reading the question
+    return ""
 
 
 def _test_results(raw: Any, coding: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -274,7 +323,7 @@ def _build_report(
     skills: tuple[str, ...],
     interview_mode: str,
 ) -> dict[str, Any]:
-    score = round(sum(rubric.values()) / len(DIMENSIONS)) if rubric else 0
+    score = round(sum(rubric.values()) / len(DIMENSIONS)) if rubric and answered else 0
     ordered = sorted(DIMENSIONS, key=lambda name: rubric.get(name, 0), reverse=True)
     strengths = [_positive_feedback(name) for name in ordered[:2] if rubric.get(name, 0) >= 60]
     weaknesses = [_weakness_feedback(name, rubric.get(name, 0)) for name in reversed(ordered) if rubric.get(name, 0) < 72][:3]
@@ -287,12 +336,14 @@ def _build_report(
     target_role = roles[0] if roles else ""
     return {
         "score": score,
-        "confidence": "Strong" if score >= 78 else "Developing" if score >= 58 else "Needs practice",
+        "confidence": ("Not answered" if not answered else "Strong" if score >= 78 else "Developing" if score >= 58 else "Needs practice"),
         "answered": answered,
         "question_count": total,
         "summary": _summary(score, answered, total, ordered[-1] if ordered else "Communication", target_role),
-        "strengths": strengths or ["Completed the interview and created a baseline for focused practice."],
-        "weaknesses": weaknesses or ["No major weakness dominated this round; continue improving consistency across answers."],
+        "strengths": (strengths or ["Completed the interview and created a baseline for focused practice."]) if answered
+                     else ["No answers were recorded, so there is nothing to score yet."],
+        "weaknesses": (weaknesses or ["No major weakness dominated this round; continue improving consistency across answers."]) if answered
+                      else ["None of the questions were answered."],
         "improvements": _unique(improvements) or ["Keep practicing concise, specific answers with clear reasoning and validation."],
         "improvement_areas": _unique(improvements) or ["Response consistency"],
         "preparation_plan": _preparation_plan(rubric, preparation_topics),
@@ -335,13 +386,14 @@ def _llm_interview_evaluation(evaluated: list[dict]) -> dict[str, Any] | None:
     from .llm_client import call_json
 
     key_envs = ("JOB_AGENT_INTERVIEW_LLM_API_KEY", "JOB_AGENT_LLM_API_KEY")
-    if not any(os.getenv(name, "").strip() for name in key_envs) or sum(len(item["answer"]) for item in evaluated) < 80:
+    real = [item for item in evaluated if item.get("answered")]
+    if not any(os.getenv(name, "").strip() for name in key_envs) or not real or sum(len(item["answer"]) for item in real) < 80:
         return None
     evidence = [
         {
             "question": item["question"],
             "category": item["category"],
-            "answer": item["answer"],
+            "answer": item["answer"] if item.get("answered") else "",
             "answer_type": item["answer_type"],
             **({"browser_test_results": item["test_results"]} if item.get("test_results") else {}),
         }
@@ -403,8 +455,12 @@ def _merge_llm_report(base: dict[str, Any], ai: dict[str, Any]) -> dict[str, Any
     ai_scores = ai.get("dimension_scores") or {}
     if not all(isinstance(ai_scores.get(name), (int, float)) for name in DIMENSIONS):
         return base
+    if not base.get("answered"):
+        return base
+    # The AI judges the answers that were given; unanswered questions still count as zero.
+    coverage = base["answered"] / max(1, base.get("question_count") or 1)
     rubric = {
-        name: round(base["rubric"][name] * 0.65 + max(0, min(100, ai_scores[name])) * 0.35)
+        name: round(base["rubric"][name] * 0.65 + max(0, min(100, ai_scores[name])) * coverage * 0.35)
         for name in DIMENSIONS
     }
     score = round(sum(rubric.values()) / len(DIMENSIONS))

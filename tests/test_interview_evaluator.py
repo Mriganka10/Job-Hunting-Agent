@@ -95,3 +95,54 @@ def test_ai_feedback_is_bounded_and_blended(monkeypatch) -> None:
     assert report["summary"] == ai_report["summary"]
     assert report["ai_rationale"] == ai_report["rationale"]
     assert 1 < len(report["preparation_plan"]) <= 5
+
+
+def test_no_real_answers_score_zero(monkeypatch) -> None:
+    """Starter code, microphone noise and the question read back are not answers."""
+    from job_hunting_agent.coding_problems import problem_by_id, problem_payload
+
+    monkeypatch.delenv("JOB_AGENT_INTERVIEW_LLM_API_KEY", raising=False)
+    monkeypatch.delenv("JOB_AGENT_LLM_API_KEY", raising=False)
+    coding = problem_payload(problem_by_id("pair-with-target-sum"), "python")
+    questions = [
+        {"id": "q1", "category": "Behavioral", "question": "Tell me about a time you resolved a conflict in your team."},
+        {"id": "q2", "category": "Behavioral", "question": "Why do you want this Databricks role?"},
+        {"id": "q3", "category": "Coding", "question": "Pair with target sum", "answer_mode": "code", "coding": coding},
+        {"id": "q4", "category": "SQL", "question": "Write SQL for the latest order.", "answer_mode": "code", "editor_language": "sql"},
+        {"id": "q5", "category": "Technical", "question": "How would you make a pipeline reliable?"},
+    ]
+    answers = [
+        {"question_id": "q1", "answer": "okay hmm"},
+        {"question_id": "q2", "answer": "why do you want this Databricks role"},
+        {"question_id": "q3", "answer": coding["starter_code"], "answer_type": "code"},
+        {"question_id": "q4", "answer": "-- write your query here", "answer_type": "code"},
+        {"question_id": "q5", "answer": ""},
+    ]
+    report = interview_evaluator.evaluate_interview(answers, questions)
+    assert report["score"] == 0 and report["answered"] == 0 and report["confidence"] == "Not answered"
+    assert all(item["answered"] is False and item["score"] == 0 for item in report["answers"])
+    assert "picked up the question" in report["answers"][1]["improvements"][0]
+
+
+def test_short_answers_earn_less_than_full_answers(monkeypatch) -> None:
+    monkeypatch.delenv("JOB_AGENT_INTERVIEW_LLM_API_KEY", raising=False)
+    monkeypatch.delenv("JOB_AGENT_LLM_API_KEY", raising=False)
+    question = [{"id": "q1", "category": "Technical", "question": "How would you make a data pipeline reliable?"}]
+    short = interview_evaluator.evaluate_interview([{"question_id": "q1", "answer": "I would add monitoring and tests."}], question)
+    full = interview_evaluator.evaluate_interview([{"question_id": "q1", "answer": (
+        "I would first add data validation at each stage, because bad input is the usual root cause. Then I would monitor "
+        "latency and row counts, alert on failures, and make each step idempotent so a retry is safe. I validated this "
+        "approach on a sales pipeline, where failed runs dropped and the reports were ready on time.")}], question)
+    assert short["answered"] == 1 and 0 < short["score"] < 30 < full["score"]
+
+
+def test_ai_cannot_lift_unanswered_questions(monkeypatch) -> None:
+    ai_report = {"dimension_scores": {dimension: 100 for dimension in interview_evaluator.DIMENSIONS}, "summary": "Good.",
+                 "strengths": [], "weaknesses": [], "improvement_areas": [], "preparation_plan": [], "rationale": "x"}
+    monkeypatch.setattr(interview_evaluator, "_llm_interview_evaluation", lambda _answers: ai_report)
+    questions = [{"id": f"q{i}", "category": "Technical", "question": "Explain a technical decision."} for i in range(4)]
+    one = interview_evaluator.evaluate_interview(
+        [{"question_id": "q0", "answer": "I chose Python because the team knew it and the libraries we needed were mature and tested."}], questions)
+    assert one["answered"] == 1 and one["score"] <= 30  # 3 of 4 questions were not answered
+    none = interview_evaluator.evaluate_interview([], questions)
+    assert none["score"] == 0 and none.get("evaluation_mode") != "hybrid_ai"

@@ -632,6 +632,17 @@ body.ux { margin: 0; min-height: 100vh; background: var(--ink); color: var(--tex
 .ux .ai-form { display: grid; gap: 12px; margin-bottom: 16px; }
 .ux .ai-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
 .ux .ai-form .check, .ux #ai-consent-slot .check { display: flex; gap: 8px; align-items: center; }
+.ux .ai-options { border: 1px solid var(--line); border-radius: var(--r-md); padding: 10px 14px; margin: 4px 0 12px; }
+.ux .ai-options > summary { cursor: pointer; font-weight: 600; }
+.ux .ai-options[open] > summary { margin-bottom: 12px; }
+.ux .ai-options .ai-grid + .field, .ux .ai-options .field + .field, .ux .ai-options .field + .check { margin-top: 12px; }
+.ux .ai-form .btn-row a.faint { font-size: 13px; }
 .ux .ai-list { margin: 0; padding-inline-start: 18px; display: grid; gap: 4px; }
 .ux #cl-letter { font-family: inherit; line-height: 1.55; }
 .ux .lead-links .link-button { font-size: inherit; }
+
+/* Apply kit */
+.ux .apply-steps { margin: 0; padding-inline-start: 22px; display: grid; gap: 16px; }
+.ux .apply-steps h4 { font-size: 15px; margin-bottom: 6px; }
+.ux .apply-steps p { margin: 0 0 8px; }
+.ux .applied-badge { align-self: start; }

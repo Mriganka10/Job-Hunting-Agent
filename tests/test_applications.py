@@ -98,3 +98,31 @@ def test_sent_email_applications_attach_the_job_resume_and_letter_and_are_record
     approvals.send_due(limit=50)
     applied = prep_db.applications(email)
     assert applied and applied[0]["applied_via"] == "email" and applied[0]["job_id"] == "naukri:n1"
+
+
+def test_job_card_cover_letter_file_is_written_once_from_the_job_resume(monkeypatch):
+    email = _email()
+    client = authenticated_client(email)
+    db.record_run(email, {"generated_at": "2026-12-28T10:00:00", "ats_report": {"score": 70}, "jobs": [], "applications": [],
+                          "improved_resume": {"_resume_snapshot": {"text": CV}}})
+    jd = client.post("/api/job-descriptions", data={"text": "BI Analyst at Shop. Build Power BI dashboards and SQL reports for retail teams across Kolkata, "
+                                                     "work with store managers on weekly KPIs and automate reporting with Python.",
+                                                     "company": "Shop", "title": "BI Analyst"}).json()
+    monkeypatch.setenv("JOB_AGENT_LLM_API_KEY", "k")
+    monkeypatch.setattr(web, "_tailored_resume_text_for", lambda *a: "JOB RESUME: Built Power BI dashboards used by 40 store managers.")
+    calls = []
+
+    def fake(feature, **kwargs):
+        calls.append(feature)
+        return {"requirements": [], "subject_line": "BI Analyst", "gaps": [], "questions_for_candidate": [],
+                "cover_letter": "Dear Hiring Manager,\n\nI built Power BI dashboards used by 40 store managers.\n\nRegards,\nRiya"}
+
+    monkeypatch.setattr(llm_client, "call_json", fake)
+    # Without the student's permission nothing is sent.
+    assert client.get("/api/cover-letters/file", params={"job_id": jd["job_id"], "format": "pdf"}).status_code == 428
+    client.post("/api/ai-consent", json={"given": True})
+    pdf = client.get("/api/cover-letters/file", params={"job_id": jd["job_id"], "format": "pdf"})
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF") and pdf.headers["content-disposition"].endswith('cover-letter.pdf"')
+    docx = client.get("/api/cover-letters/file", params={"job_id": jd["job_id"], "format": "docx"})
+    assert docx.status_code == 200 and docx.content.startswith(b"PK")
+    assert len([c for c in calls if c == "cover_letter"]) == 1  # the second file reuses the saved letter

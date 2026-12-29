@@ -1,4 +1,4 @@
-/* AI tools shared by several pages: AI consent, cover letters and company research.
+/* Shared by several pages: permission for AI features, cover letters and company research.
    Buttons opt in with data attributes:
      data-cover-letter="<job id>"  data-company-research="<job id>"  (optional data-run-id, data-title, data-company)
    Pages with #ai-consent-slot show the consent notice (data-ai-consent="notice") or the full setting ("full"). */
@@ -19,34 +19,28 @@
     renderConsentSlot();
     return consent;
   }
-  const consentText = (state) => `Your CV, your answers and your scores are sent to ${escape(state.providers || 'our AI provider')} only when you use an AI feature, and are not stored there. Turn this off any time on Privacy & my data.`;
+  const PRIVACY_LINK = '<a class="faint" href="/privacy">How we use your data</a>';
 
   async function renderConsentSlot() {
     const slot = document.getElementById('ai-consent-slot');
     if (!slot) return;
     const state = await consentState();
-    if (!state.available) { slot.innerHTML = slot.dataset.aiConsent === 'full' ? '<p class="muted">AI features are not switched on for this site.</p>' : ''; return; }
+    if (!state.available) { slot.innerHTML = slot.dataset.aiConsent === 'full' ? '<p class="muted">Not available on this site yet.</p>' : ''; return; }
     if (slot.dataset.aiConsent === 'full') {
-      slot.innerHTML = `<p class="muted" style="max-width:72ch">${consentText(state)}</p>
-        <label class="check"><input type="checkbox" id="ai-consent-toggle" ${state.given ? 'checked' : ''}> <span>Use AI features (cover letters, better resume bullets, AI reviews of tests and interviews, coaching)</span></label>`;
+      slot.innerHTML = `<label class="check"><input type="checkbox" id="ai-consent-toggle" ${state.given ? 'checked' : ''}> <span>Write cover letters and review my practice for me</span></label>`;
       slot.querySelector('#ai-consent-toggle').addEventListener('change', async (event) => {
-        try { await setConsent(event.target.checked); toast(event.target.checked ? 'AI features are on.' : 'AI features are off.', 'good'); }
+        try { await setConsent(event.target.checked); toast(event.target.checked ? 'Turned on.' : 'Turned off.', 'good'); }
         catch (error) { toast(error.message, 'bad'); }
       });
       return;
     }
-    slot.innerHTML = state.given ? '' : `<div class="notice ai-consent-notice"><span><strong>Turn on AI features?</strong> Cover letters, sharper resume bullets, AI reviews of your mock tests and interviews, and a weekly coach. ${consentText(state)}</span>
-      <div class="btn-row"><button class="btn btn-primary btn-sm" type="button" data-ai-allow>Turn on</button></div></div>`;
+    // Other pages ask at the moment the student uses a feature, not with a banner.
+    slot.innerHTML = '';
   }
-  document.addEventListener('click', async (event) => {
-    if (!event.target.closest('[data-ai-allow]')) return;
-    try { await setConsent(true); toast('AI features are on.', 'good'); } catch (error) { toast(error.message, 'bad'); }
-  });
 
-  // A consent step inside a dialog: resolves true once the student agrees.
-  function consentBlock(host, onAllowed) {
-    host.innerHTML = `<div class="notice ai-consent-notice"><span><strong>Allow AI for this?</strong> ${consentText(consent || {})}</span>
-      <div class="btn-row"><button class="btn btn-primary btn-sm" type="button" data-ai-allow-here>Allow and continue</button></div></div>`;
+  // The student's click on the feature's own button is the permission.
+  function consentBlock(host, onAllowed, label) {
+    host.innerHTML = `<div class="btn-row"><button class="btn btn-primary btn-sm" type="button" data-ai-allow-here>${escape(label || 'Continue')}</button>${PRIVACY_LINK}</div>`;
     host.querySelector('[data-ai-allow-here]').addEventListener('click', async () => {
       try { await setConsent(true); host.innerHTML = ''; onAllowed(); } catch (error) { toast(error.message, 'bad'); }
     });
@@ -91,7 +85,7 @@
         <h3>Hiring trends</h3>${list(r.hiring_trends)}
         <h3>Talking points for your letter or interview</h3>${list(r.talking_points)}
         ${data.sources && data.sources.length ? `<h3>Sources</h3><ul class="ai-list">${data.sources.map((url) => `<li><a href="${escape(url)}" target="_blank" rel="noreferrer">${escape(url.replace(/^https?:\/\//, '').slice(0, 70))}</a></li>`).join('')}</ul>` : ''}
-        <p class="faint">From ${escape(data.provider === 'perplexity' ? 'Perplexity' : 'OpenAI')} web search${when ? `, ${escape(when)}` : ''}. Check important facts on the company's own site before you rely on them.</p>
+        <p class="faint">${when ? `${escape(when)}. ` : ''}Check key facts on the company's website.</p>
         <div class="btn-row"><button class="btn btn-sm" type="button" data-research-refresh>Search again</button></div>`;
       body.querySelector('[data-research-refresh]').addEventListener('click', () => openResearch(button, true));
     } catch (error) { body.innerHTML = `<p class="muted">${escape(error.message)}</p>`; }
@@ -102,32 +96,34 @@
   function letterForm(saved, state) {
     const notes = saved?.candidate_notes || '';
     return `
-      <div id="cl-consent"></div>
       <form class="ai-form" id="cl-form" novalidate autocomplete="off">
-        <div class="ai-grid">
-          <label class="field"><span class="field-label">Tone</span><select id="cl-tone"><option value="formal">Formal</option><option value="friendly">Friendly</option></select></label>
-          <label class="field"><span class="field-label">Language</span><input id="cl-language" value="${escape(saved?.language || 'English')}" maxlength="30"></label>
-          <label class="field"><span class="field-label">Hiring manager</span> <span class="field-hint">Optional</span><input id="cl-manager" value="${escape(saved?.hiring_manager || '')}" maxlength="80"></label>
-        </div>
-        <label class="field"><span class="field-label">Your notes</span> <span class="field-hint">Optional. Facts the letter may use that are not in your CV.</span><textarea id="cl-notes" rows="3" maxlength="3000">${escape(notes)}</textarea></label>
-        <label class="field"><span class="field-label">About the company</span> <span class="field-hint">Optional</span><textarea id="cl-company" rows="2" maxlength="3000">${escape(saved?.company_notes || '')}</textarea></label>
-        ${state.company_research ? '<label class="check"><input type="checkbox" id="cl-research"> <span>Use company research when the box above is empty</span></label>' : ''}
-        <div class="btn-row"><button class="btn btn-primary" type="submit" id="cl-submit">${saved ? 'Write again' : 'Write my cover letter'}</button><span class="fill-status warn" id="cl-error" role="alert"></span></div>
+        <div class="btn-row"><button class="btn btn-primary" type="submit" id="cl-submit">${saved ? 'Write again' : 'Write my cover letter'}</button>${state.given ? '' : PRIVACY_LINK}<span class="fill-status warn" id="cl-error" role="alert"></span></div>
+        <details class="ai-options"><summary>Options</summary>
+          <div class="ai-grid">
+            <label class="field"><span class="field-label">Tone</span><select id="cl-tone"><option value="formal">Formal</option><option value="friendly">Friendly</option></select></label>
+            <label class="field"><span class="field-label">Language</span><input id="cl-language" value="${escape(saved?.language || 'English')}" maxlength="30"></label>
+            <label class="field"><span class="field-label">Hiring manager</span><input id="cl-manager" value="${escape(saved?.hiring_manager || '')}" maxlength="80" placeholder="Name, if you know it"></label>
+          </div>
+          <label class="field"><span class="field-label">Your notes</span><textarea id="cl-notes" rows="3" maxlength="3000" placeholder="Anything the letter should mention that is not in your CV">${escape(notes)}</textarea></label>
+          <label class="field"><span class="field-label">About the company</span><textarea id="cl-company" rows="2" maxlength="3000">${escape(saved?.company_notes || '')}</textarea></label>
+          ${state.company_research ? '<label class="check"><input type="checkbox" id="cl-research" checked> <span>Add facts about the company</span></label>' : ''}
+        </details>
       </form>
       <div id="cl-result"></div>`;
   }
   function letterResult(data) {
     return `
       <label class="field"><span class="field-label">Subject line</span><input id="cl-subject" value="${escape(data.subject_line)}"></label>
-      <label class="field"><span class="field-label">Your letter</span> <span class="field-hint">${escape(data.word_count)} words. Edit freely before sending.</span><textarea id="cl-letter" rows="16">${escape(data.cover_letter)}</textarea></label>
-      <div class="btn-row"><button class="btn btn-sm" type="button" data-cl-copy>Copy</button><button class="btn btn-sm" type="button" data-cl-download>Download Word</button></div>
+      <label class="field"><span class="field-label">Your letter</span> <span class="field-hint">${escape(data.word_count)} words</span><textarea id="cl-letter" rows="16">${escape(data.cover_letter)}</textarea></label>
+      <div class="btn-row"><button class="btn btn-sm" type="button" data-cl-copy>Copy</button><button class="btn btn-sm btn-primary" type="button" data-cl-download="pdf">Download PDF</button><button class="btn btn-sm" type="button" data-cl-download="docx">Download Word</button></div>
       ${data.checks.length ? `<div class="notice warn"><span><strong>Check before sending</strong>${list(data.checks)}</span></div>` : ''}
-      <h3>How your CV matches the job</h3>
+      <details class="ai-options"><summary>How your CV matches this job</summary>
       <div class="table-wrap"><table><thead><tr><th>Requirement</th><th>Your evidence</th><th>Match</th></tr></thead><tbody>${data.requirements.map((item) => `<tr><td>${escape(item.requirement)}</td><td class="faint">${escape(item.evidence || '-')}</td><td><span class="badge ${MATCH[item.match][1]}">${MATCH[item.match][0]}</span></td></tr>`).join('')}</tbody></table></div>
       ${data.gaps.length ? `<h3>Gaps</h3>${list(data.gaps)}` : ''}
       ${data.questions.length ? `<h3>Answer these to make the letter stronger</h3>
         <div id="cl-questions">${data.questions.map((question, index) => `<label class="field"><span class="field-label">${escape(question)}</span><input data-cl-answer="${index}" data-question="${escape(question)}"></label>`).join('')}</div>
-        <div class="btn-row"><button class="btn btn-sm btn-primary" type="button" data-cl-answers>Add my answers and rewrite</button></div>` : ''}`;
+        <div class="btn-row"><button class="btn btn-sm btn-primary" type="button" data-cl-answers>Add my answers and rewrite</button></div>` : ''}
+      </details>`;
   }
   async function openCoverLetter(button) {
     const title = [button.dataset.title, button.dataset.company].filter(Boolean).join(' at ');
@@ -137,7 +133,7 @@
     let saved = null;
     let state = await consentState(true);
     try { saved = (await api(`/api/cover-letters?job_id=${encodeURIComponent(jobId)}`)).letter; } catch (error) { /* first letter */ }
-    if (!state.available) { body.innerHTML = '<p class="muted">AI features are not set up on this server yet.</p>'; return; }
+    if (!state.available) { body.innerHTML = '<p class="muted">Cover letters are not available yet.</p>'; return; }
     body.innerHTML = letterForm(saved, state);
     if (saved) { body.querySelector('#cl-tone').value = saved.tone || 'formal'; body.querySelector('#cl-result').innerHTML = letterResult(saved); }
     const write = async () => {
@@ -147,6 +143,9 @@
       submit.disabled = true;
       submit.textContent = 'Writing…';
       try {
+        // Pressing "Write my cover letter" is the student's permission for this feature.
+        if (!consent?.given) await setConsent(true);
+        body.querySelector('#cl-form .btn-row a.faint')?.remove();
         const data = await api('/api/cover-letters', { method: 'POST', body: {
           job_id: jobId, run_id: button.dataset.runId ? Number(button.dataset.runId) : null,
           tone: body.querySelector('#cl-tone').value, language: body.querySelector('#cl-language').value,
@@ -155,8 +154,7 @@
         body.querySelector('#cl-result').innerHTML = letterResult(data);
         saved = data;
       } catch (failure) {
-        if (failure.status === 428) consentBlock(body.querySelector('#cl-consent'), write);
-        else error.textContent = failure.message;
+        error.textContent = failure.message;
       } finally { submit.disabled = false; submit.textContent = 'Write again'; }
     };
     body.querySelector('#cl-form').addEventListener('submit', (event) => { event.preventDefault(); write(); });
@@ -166,12 +164,13 @@
         try { await navigator.clipboard.writeText(`${body.querySelector('#cl-subject').value}\n\n${letter.value}`); toast('Copied.', 'good'); }
         catch (error) { letter.select(); toast('Press Ctrl+C to copy.', 'warn'); }
       } else if (event.target.closest('[data-cl-download]')) {
+        const format = event.target.closest('[data-cl-download]').dataset.clDownload || 'docx';
         try {
           const response = await fetch('/api/cover-letters/download', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text: letter.value, company: saved?.company || button.dataset.company || '' }) });
+            body: JSON.stringify({ text: letter.value, company: saved?.company || button.dataset.company || '', job_id: jobId, format }) });
           if (!response.ok) throw new Error('Could not create the file.');
           const url = URL.createObjectURL(await response.blob());
-          const link = Object.assign(document.createElement('a'), { href: url, download: 'cover-letter.docx' });
+          const link = Object.assign(document.createElement('a'), { href: url, download: `cover-letter.${format}` });
           document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url);
         } catch (error) { toast(error.message, 'bad'); }
       } else if (event.target.closest('[data-cl-answers]')) {
@@ -184,10 +183,38 @@
       }
     });
     if (!saved && state.given) write();
-    else if (!saved && !state.given) consentBlock(body.querySelector('#cl-consent'), write);
+  }
+
+  // ------------------------------------------------------------------ cover letter files on a job card
+  async function downloadLetterFile(button) {
+    const label = button.textContent;
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+    button.textContent = 'Preparing…';
+    try {
+      const state = await consentState();
+      if (!state.available) throw new Error('Cover letters are not available yet.');
+      // Asking for the file is the student's permission for this feature.
+      if (!state.given) await setConsent(true);
+      const params = new URLSearchParams({ job_id: button.dataset.job, format: button.dataset.clFile });
+      if (button.dataset.runId) params.set('run_id', button.dataset.runId);
+      const response = await fetch(`/api/cover-letters/file?${params}`, { credentials: 'same-origin' });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.detail || 'Could not create the cover letter.');
+      }
+      const disposition = response.headers.get('Content-Disposition') || '';
+      const name = (disposition.match(/filename="([^"]+)"/) || [])[1] || `cover-letter.${button.dataset.clFile}`;
+      const url = URL.createObjectURL(await response.blob());
+      const link = Object.assign(document.createElement('a'), { href: url, download: name });
+      document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url);
+    } catch (error) { toast(error.message, 'bad'); }
+    finally { button.disabled = false; button.removeAttribute('aria-busy'); button.textContent = label; }
   }
 
   document.addEventListener('click', (event) => {
+    const file = event.target.closest('[data-cl-file]');
+    if (file) { event.preventDefault(); downloadLetterFile(file); return; }
     const letter = event.target.closest('[data-cover-letter]');
     if (letter) { event.preventDefault(); openCoverLetter(letter); return; }
     const research = event.target.closest('[data-company-research]');
