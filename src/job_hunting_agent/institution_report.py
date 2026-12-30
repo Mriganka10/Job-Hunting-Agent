@@ -15,7 +15,8 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 from . import institution_db, prep_db
-from .student_report import light_summary, readiness
+from .readiness import LEVEL_NAMES, LEVELS, for_student
+from .student_report import light_summary
 
 GROUP_FIELDS = {"batch": "Batch", "course": "Course", "specialisation": "Specialisation"}
 NOT_SET = "Not set"
@@ -52,7 +53,8 @@ def student_row(member: dict[str, Any], profile: dict[str, Any], act: dict[str, 
     last_active = max(times) if times else None
     counts = summary["outcomes"]["counts"]
     resume, test, interview = summary["resume_score"], summary["mock_test"], summary["mock_interview"]
-    ready = readiness(resume["latest"], test["latest"], interview["latest"])
+    index = for_student(email)
+    ready = {"score": index["total"], "label": index["level_name"]}
     jd_gaps: list[str] = []
     for record in prep_db.job_descriptions(email, limit=5):
         for skill in (record.get("analysis") or {}).get("missing") or []:
@@ -107,7 +109,7 @@ def summarise(rows: list[dict[str, Any]], now: float) -> dict[str, Any]:
         "runs": sum(row["runs"] for row in rows),
         "completion": _avg([row["completion"] for row in rows]),
         "readiness": _avg(ready_scores),
-        "readiness_levels": {label: labels.get(label, 0) for label in ("Ready", "Almost ready", "Needs support", "Not started")},
+        "readiness_levels": {LEVEL_NAMES[level]: labels.get(LEVEL_NAMES[level], 0) for level in LEVELS},
         "resume_score": _metric(rows, "resume_score"),
         "mock_test": _metric(rows, "mock_test"),
         "mock_interview": _metric(rows, "mock_interview"),
@@ -196,11 +198,11 @@ def _outcome_text(outcomes: dict[str, Any], kind: str) -> str:
 def table_rows(report: dict[str, Any]) -> dict[str, list[list[Any]]]:
     """The report as plain tables, shared by the Excel and PDF downloads."""
     label = report["group_label"]
-    groups = [[label, "Students", "Active (7 days)", "Readiness", "Ready", "Resume score (start > now)", "Mock test % (start > now)",
+    groups = [[label, "Students", "Active (7 days)", "Readiness", "Job Ready", "Resume score (start > now)", "Mock test % (start > now)",
                "Interview (start > now)", "Applications", "Interview calls", "Offers", "Placed", "Top skill gaps"]]
     for group in report["groups"]:
         groups.append([
-            group["name"], group["students"], group["active_7"], "-" if group["readiness"] is None else group["readiness"], group["readiness_levels"]["Ready"],
+            group["name"], group["students"], group["active_7"], "-" if group["readiness"] is None else group["readiness"], group["readiness_levels"]["Job Ready"],
             _pair_text(group["resume_score"]), _pair_text(group["mock_test"]), _pair_text(group["mock_interview"]),
             group["outcomes"]["application"]["total"], group["outcomes"]["interview"]["total"],
             _outcome_text(group["outcomes"], "offer"), _outcome_text(group["outcomes"], "placed"),
@@ -248,8 +250,8 @@ def excel(report: dict[str, Any], institution_name: str) -> bytes:
         ["Invitations not yet accepted", report["invitations"]["pending"]],
         ["Active in the last 7 days", totals["active_7"]],
         ["Average readiness", totals["readiness"]],
-        ["Ready / Almost ready / Needs support / Not started",
-         " / ".join(str(totals["readiness_levels"][k]) for k in ("Ready", "Almost ready", "Needs support", "Not started"))],
+        [" / ".join(LEVEL_NAMES[level] for level in LEVELS),
+         " / ".join(str(totals["readiness_levels"][LEVEL_NAMES[level]]) for level in LEVELS)],
         ["Mock tests taken", totals["mock_tests"]],
         ["Mock interviews taken", totals["mock_interviews"]],
         ["Offers (confirmed)", _outcome_text(totals["outcomes"], "offer")],

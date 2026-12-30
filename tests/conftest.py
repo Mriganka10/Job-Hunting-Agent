@@ -20,6 +20,8 @@ os.environ.setdefault("JOB_AGENT_METRICS_LOG", "off")
 # switches both back on and tests them.
 os.environ.setdefault("JOB_AGENT_ACCESS_DEFAULT", "open")
 os.environ.setdefault("JOB_AGENT_REQUIRE_DETAILS", "off")
+# Sample resumes belong to nobody; tests/test_campus.py checks the own-resume rule with it on.
+os.environ.setdefault("JOB_AGENT_OWN_RESUME_ONLY", "off")
 
 import pytest
 

@@ -1,83 +1,43 @@
-/* The student's side of placement-team sharing: invitations, what is shared, stop sharing, reminders.
-   Renders into #membership-slot. data-membership="notice" shows only invitations and reminders;
-   "full" (Privacy page) also shows the institution the student shares with. */
+/* The student's side of college sharing on the dashboard and on Privacy & my data: invitations, updated
+   wording, reminders and the current choice. Choosing (and withdrawing) happens on /sharing.
+   data-membership="notice" shows only what needs the student's attention; "full" (Privacy page) also
+   shows the college the student shares with. */
 (function () {
   'use strict';
   const slot = document.getElementById('membership-slot');
   if (!slot || !window.UI) return;
-  const { escape, api, toast } = window.UI;
+  const { escape, api } = window.UI;
   const full = slot.dataset.membership === 'full';
   const emptyFull = slot.innerHTML;
 
-  const list = (items) => `<ul class="membership-list">${items.map((item) => `<li>${escape(item)}</li>`).join('')}</ul>`;
-  const details = (data) => `
-    <div class="membership-cols">
-      <div><h3>They can see</h3>${list(data.shared)}</div>
-      <div><h3>They cannot see</h3>${list(data.not_shared)}</div>
-    </div>`;
-  const placement = (item) => [item.batch, item.course, item.specialisation].filter(Boolean).join(', ');
-
-  function invitation(item, data) {
-    const where = placement(item);
-    return `<div class="membership-card" data-id="${escape(item.id)}">
-      <p><strong>${escape(item.name)}</strong>'s placement team invited you to share your progress with them${where ? ` (${escape(where)})` : ''}.</p>
-      ${full ? details(data) : `<details><summary>What they can and cannot see</summary>${details(data)}</details>`}
-      <p class="muted">You can stop sharing at any time on Privacy &amp; my data.</p>
-      <div class="btn-row"><button class="btn btn-primary" type="button" data-respond="accept">Share my progress</button>
-        <button class="btn btn-quiet" type="button" data-respond="decline">Decline</button></div>
-    </div>`;
-  }
-
-  function active(item, data) {
-    return `<div class="membership-card" data-id="${escape(item.id)}">
-      <p>You share your progress with <strong>${escape(item.name)}</strong>'s placement team${placement(item) ? ` (${escape(placement(item))})` : ''}.</p>
-      ${details(data)}
-      <div class="btn-row"><button class="btn btn-danger" type="button" data-leave>Stop sharing</button></div>
-    </div>`;
-  }
-
   async function load() {
-    let data;
-    try { data = await api('/api/institution/membership'); } catch (error) { return; }
-    const invites = data.items.filter((item) => item.status === 'invited');
-    const current = data.items.find((item) => item.status === 'active');
+    let sharing;
+    let notices;
+    try {
+      [sharing, notices] = await Promise.all([api('/api/student/sharing'), api('/api/institution/membership')]);
+    } catch (error) { return; }
+    const m = sharing.membership;
     const parts = [];
-    if (data.reminder && !full) {
-      parts.push(`<div class="notice warn membership-reminder"><span><strong>Reminder from ${escape(data.reminder.from)}:</strong> ${escape(data.reminder.message)}</span></div>`);
+    if (notices.reminder && !full) {
+      parts.push(`<div class="notice warn membership-reminder"><span><strong>Reminder from ${escape(notices.reminder.from)}:</strong> ${escape(notices.reminder.message)}</span></div>`);
     }
-    invites.forEach((item) => parts.push(invitation(item, data)));
-    if (full && current) parts.push(active(current, data));
+    if (m && m.status === 'invited') {
+      parts.push(`<div class="membership-card"><p><strong>${escape(m.institution)}</strong> would like to support your placement and asks you to share your progress.</p>
+        <div class="btn-row"><a class="btn btn-primary" href="/sharing">Review and choose</a></div></div>`);
+    } else if (m && m.needs_new_consent) {
+      parts.push(`<div class="membership-card"><p><strong>${escape(m.institution)}</strong> has updated what it asks to see.</p>
+        <div class="btn-row"><a class="btn btn-primary" href="/sharing">Review</a></div></div>`);
+    } else if (m && m.status === 'active' && !m.academics_filled && !full) {
+      parts.push(`<div class="membership-card"><p>Add your academic details for <strong>${escape(m.institution)}</strong>.</p>
+        <div class="btn-row"><a class="btn btn-primary" href="/sharing#academics">Add details</a></div></div>`);
+    }
+    if (full && m && m.status === 'active') {
+      parts.push(`<div class="membership-card"><p>You share your progress with <strong>${escape(m.institution)}</strong>.</p>
+        <div class="btn-row"><a class="btn" href="/sharing">Manage sharing</a></div></div>`);
+    }
     slot.innerHTML = parts.length ? parts.join('') : (full ? emptyFull : '');
     slot.classList.toggle('membership-slot', parts.length > 0 && !full);
   }
-
-  slot.addEventListener('click', async (event) => {
-    const card = event.target.closest('[data-id]');
-    if (!card) return;
-    const respond = event.target.closest('[data-respond]');
-    const leave = event.target.closest('[data-leave]');
-    try {
-      if (respond) {
-        const accept = respond.dataset.respond === 'accept';
-        respond.disabled = true;
-        await api(`/api/institution/membership/${card.dataset.id}/respond`, { method: 'POST', body: { accept } });
-        toast(accept ? 'You now share your progress with your placement team.' : 'Invitation declined.', 'good');
-        load();
-      } else if (leave) {
-        if (leave.dataset.armed !== 'yes') {
-          leave.dataset.armed = 'yes';
-          leave.textContent = 'Select again to stop sharing';
-          return;
-        }
-        await api(`/api/institution/membership/${card.dataset.id}/leave`, { method: 'POST' });
-        toast('You stopped sharing your progress.', 'good');
-        load();
-      }
-    } catch (error) {
-      toast(error.message, 'bad');
-      if (respond) respond.disabled = false;
-    }
-  });
 
   load();
 })();

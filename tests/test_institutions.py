@@ -130,8 +130,8 @@ def test_reminders_for_inactive_students_and_downloads(monkeypatch):
 
 def test_pages_and_deleting_the_account_removes_membership(monkeypatch):
     kairoz_client, inst, staff, team, student, me = _setup(monkeypatch)
-    page = team.get("/institution")
-    assert page.status_code == 200 and "Placement team" in page.text and "Sister Nivedita University" in page.text
+    page = team.get("/institution")   # the placement cell head opens the dashboard's Overview
+    assert page.status_code == 200 and "for institutions, by Kairoz" in page.text and "Sister Nivedita University" in page.text
     assert 'href="/institution"' in team.get("/progress").text
     assert kairoz_client.get("/admin/institutions").status_code == 200
     assert 'id="membership-slot"' in me.get("/privacy").text
@@ -149,15 +149,15 @@ def test_college_requests_an_account_and_kairoz_approves(monkeypatch):
 
     kairoz = _email("kairoz")
     monkeypatch.setenv("JOB_AGENT_ADMIN_EMAILS", kairoz)
-    # Signed out: sent to sign in, then straight back to the request page.
+    # The form opens without signing in, and asks for the official email; signed in, it uses the account's email.
     anonymous = TestClient(app)
     first = anonymous.get("/institutions/request", follow_redirects=False)
-    assert first.status_code == 303 and first.headers["location"] == "/login"
+    assert first.status_code == 200 and 'id="r-email"' in first.text
     officer = f"tpo.{uuid.uuid4().hex[:6]}@gmail.com"
     otp = anonymous.post("/api/auth/request-otp", data={"email": officer}).json()["dev_otp"]
-    back = anonymous.post("/api/auth/verify", data={"email": officer, "otp": otp}, follow_redirects=False)
-    assert back.headers["location"] == "/institutions/request"
-    assert "Request a placement team account" in anonymous.get("/institutions/request").text
+    anonymous.post("/api/auth/verify", data={"email": officer, "otp": otp}, follow_redirects=False)
+    page = anonymous.get("/institutions/request").text
+    assert "Request a placement team account" in page and officer in page and 'id="r-email"' not in page
 
     assert anonymous.post("/api/institution-requests", json={"institution_name": "X", "contact_name": "Ana"}).status_code == 400
     assert anonymous.post("/api/institution-requests", json={"institution_name": "Techno College", "contact_name": "Ana",
@@ -199,3 +199,34 @@ def test_rejected_request_can_be_sent_again(monkeypatch):
     assert mine["status"] == "rejected" and mine["decision_note"] == "Use the college email."
     assert client.get("/institution").status_code == 403
     assert client.post("/api/institution-requests", json={"institution_name": "Unknown Institute", "contact_name": "Raj"}).status_code == 200
+
+
+def test_blocked_placement_officer_can_request_without_signing_in(monkeypatch):
+    """Kairoz only: a new placement officer cannot sign in, so the request form works signed out."""
+    from fastapi.testclient import TestClient
+
+    from job_hunting_agent import access
+    from job_hunting_agent.web import app
+
+    kairoz = _email("kairoz")
+    monkeypatch.setenv("JOB_AGENT_ADMIN_EMAILS", kairoz)
+    access.set_access_mode("kairoz_only", kairoz)
+    try:
+        officer = f"tpo.{uuid.uuid4().hex[:6]}@college.edu.in"
+        visitor = TestClient(app)
+        assert visitor.post("/api/auth/request-otp", data={"email": officer}).status_code == 403   # blocked
+        assert visitor.post("/api/institution-requests", json={"institution_name": "Techno College", "contact_name": "Ana"}).json()["detail"] \
+            == "Enter your official email."
+        sent = visitor.post("/api/institution-requests", json={"email": officer, "institution_name": "Techno College", "contact_name": "Ana Roy"})
+        assert sent.status_code == 200 and sent.json()["status"] == "pending"
+        assert visitor.post("/api/institution-requests", json={"email": officer, "institution_name": "Techno College",
+                                                              "contact_name": "Ana Roy"}).status_code == 409   # one request at a time
+        reviewer = authenticated_client(kairoz)
+        item = next(entry for entry in reviewer.get("/api/admin/institution-requests", params={"status": "pending"}).json()["items"]
+                    if entry["email"] == officer)
+        assert reviewer.post(f"/api/admin/institution-requests/{item['id']}/approve", json={}).status_code == 200
+        access.forget()
+        assert visitor.post("/api/auth/request-otp", data={"email": officer}).status_code == 200    # can sign in now
+    finally:
+        access.set_access_mode("open", kairoz)
+        access.forget()

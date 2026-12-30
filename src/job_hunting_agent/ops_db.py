@@ -546,6 +546,9 @@ USER_TABLES = (
     ("institution_requests", "user_email"),
     ("ai_results", "user_email"),
     ("access_requests", "user_email"), ("access_request_events", "user_email"), ("user_details", "user_email"),
+    ("institution_consents", "user_email"), ("institution_readiness", "user_email"), ("institution_job_matches", "user_email"),
+    ("institution_follow_ups", "user_email"), ("institution_notes", "user_email"), ("institution_offers", "user_email"),
+    ("institution_final_outcomes", "user_email"), ("institution_access_log", "user_email"),
     ("otp_codes", "email"), ("email_verifications", "email"),
 )
 

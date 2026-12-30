@@ -65,6 +65,17 @@ def handle_message(client, queue_url: str, message: dict) -> str:
     return "done"
 
 
+def _nightly_readiness() -> None:
+    """Score every consenting student once a night between 2 and 4 am India time (one worker does it)."""
+    from .campus import run_nightly_once
+
+    try:
+        if run_nightly_once():
+            logger.info("Nightly readiness scores saved")
+    except Exception:  # a failed night must not stop scheduled runs; the dashboard scores on demand instead
+        logger.exception("Nightly readiness scores failed")
+
+
 def poll_forever() -> None:
     from .privacy import RETENTION
 
@@ -72,6 +83,7 @@ def poll_forever() -> None:
     client = sqs_client()
     while not shutdown.is_set():
         RETENTION.maybe_run()
+        _nightly_readiness()
         response = client.receive_message(
             QueueUrl=queue_url,
             MaxNumberOfMessages=1,

@@ -1114,6 +1114,381 @@ Approved emails	स्वीकृत ईमेल	عناوين البريد ا�
 Approved.	स्वीकृत।	تمت الموافقة.
 Approved. They have been emailed.	स्वीकृत। उन्हें ईमेल भेज दिया गया है।	تمت الموافقة. أُرسل إليهم بريد إلكتروني.
 Approve	स्वीकृत करें	موافقة
+The email you give becomes the placement team's sign-in, so use your official college email.	आपके द्वारा दिया गया ईमेल प्लेसमेंट टीम का साइन-इन बनेगा, इसलिए अपने कॉलेज का आधिकारिक ईमेल इस्तेमाल करें।	يصبح البريد الذي تدخله بريد تسجيل دخول فريق التوظيف، لذا استخدم بريد كليتك الرسمي.
+Enter your official email.	अपना आधिकारिक ईमेल लिखें।	أدخل بريدك الرسمي.
+This email already has a placement team account. Sign in on Placement team.	इस ईमेल का पहले से प्लेसमेंट टीम खाता है। प्लेसमेंट टीम पर साइन इन करें।	لهذا البريد حساب فريق توظيف بالفعل. سجّل الدخول من فريق التوظيف.
+invited	आमंत्रित	مدعوون
+registered	पंजीकृत	مسجّلون
+agreed to share	साझा करने के लिए सहमत	وافقوا على المشاركة
+active in the last 7 days	पिछले 7 दिनों में सक्रिय	نشطون في آخر 7 أيام
+A CSV with year, programme, specialisation, graduating, placed, higher_studies, median_fixed, median_total. Leave programme empty for the college total.	year, programme, specialisation, graduating, placed, higher_studies, median_fixed, median_total वाली CSV फ़ाइल। कॉलेज के कुल के लिए programme खाली छोड़ें।	ملف CSV يحتوي على year وprogramme وspecialisation وgraduating وplaced وhigher_studies وmedian_fixed وmedian_total. اترك programme فارغًا لإجمالي الكلية.
+Academic details	शैक्षणिक विवरण	التفاصيل الأكاديمية
+Accepted	स्वीकार किया	مقبول
+Accepted offer	स्वीकार किया गया ऑफ़र	العرض المقبول
+Active backlogs	सक्रिय बैकलॉग	المواد المتأخرة الحالية
+Active backlogs allowed	अनुमत सक्रिय बैकलॉग	المواد المتأخرة المسموح بها
+Active in the last 7 days	पिछले 7 दिनों में सक्रिय	نشط في آخر 7 أيام
+Add	जोड़ें	إضافة
+Add a job description	जॉब डिस्क्रिप्शन जोड़ें	إضافة وصف وظيفي
+Add a student	छात्र जोड़ें	إضافة طالب
+Add batch	बैच जोड़ें	إضافة دفعة
+Add details	विवरण जोड़ें	إضافة التفاصيل
+Add earlier years	पिछले वर्ष जोड़ें	إضافة السنوات السابقة
+Add it to these students' own job description list	इसे इन छात्रों की अपनी जॉब डिस्क्रिप्शन सूची में जोड़ें	أضفه إلى قائمة الأوصاف الوظيفية الخاصة بهؤلاء الطلاب
+Add note	नोट जोड़ें	إضافة ملاحظة
+Add offer	ऑफ़र जोड़ें	إضافة عرض
+Add one	एक जोड़ें	أضف واحدًا
+Add programme	प्रोग्राम जोड़ें	إضافة برنامج
+Add the joining date for an accepted offer.	स्वीकार किए गए ऑफ़र की जॉइनिंग तारीख जोड़ें।	أضف تاريخ الالتحاق للعرض المقبول.
+Add them in Settings first.	पहले इन्हें सेटिंग्स में जोड़ें।	أضفها في الإعدادات أولًا.
+Add to follow-up	फ़ॉलो-अप में जोड़ें	إضافة إلى المتابعة
+Add your academic details for	अपने शैक्षणिक विवरण जोड़ें:	أضف تفاصيلك الأكاديمية لـ
+Added job description	जॉब डिस्क्रिप्शन जोड़ा	أضاف وصفًا وظيفيًا
+Added offer	ऑफ़र जोड़ा	أضاف عرضًا
+Added to the follow-up list.	फ़ॉलो-अप सूची में जोड़ा गया।	أُضيف إلى قائمة المتابعة.
+Agree and continue	सहमत हों और आगे बढ़ें	الموافقة والمتابعة
+Agree to share with your college first.	पहले अपने कॉलेज के साथ साझा करने के लिए सहमत हों।	وافق على المشاركة مع كليتك أولًا.
+Agreed to share	साझा करने के लिए सहमत	وافق على المشاركة
+All job descriptions	सभी जॉब डिस्क्रिप्शन	كل الأوصاف الوظيفية
+All levels	सभी स्तर	كل المستويات
+All programmes	सभी प्रोग्राम	كل البرامج
+All students	सभी छात्र	كل الطلاب
+Anyone	कोई भी	أي شخص
+Batch *	बैच *	الدفعة *
+Batch ending in	इस वर्ष समाप्त होने वाला बैच	الدفعة المنتهية في
+Batch not found.	बैच नहीं मिला।	لم يتم العثور على الدفعة.
+Batches	बैच	الدفعات
+Batches (none ticked: all)	बैच (कोई न चुना: सभी)	الدفعات (بدون تحديد: الكل)
+By programme and batch	प्रोग्राम और बैच के अनुसार	حسب البرنامج والدفعة
+CGPA or percentage	CGPA या प्रतिशत	المعدل التراكمي أو النسبة المئوية
+CGPA scale must be 4, 5, 10 or 100	CGPA पैमाना 4, 5, 10 या 100 होना चाहिए	يجب أن يكون مقياس المعدل 4 أو 5 أو 10 أو 100
+CGPA scale must be 4, 5, 10 or 100 (percentage).	CGPA पैमाना 4, 5, 10 या 100 (प्रतिशत) होना चाहिए।	يجب أن يكون مقياس المعدل 4 أو 5 أو 10 أو 100 (نسبة مئوية).
+CSV file	CSV फ़ाइल	ملف CSV
+Can view all students	सभी छात्रों को देख सकते हैं	يمكنه عرض كل الطلاب
+Can view and update all students	सभी छात्रों को देख और अपडेट कर सकते हैं	يمكنه عرض كل الطلاب وتحديثهم
+Can view and update all students, and change settings	सभी छात्रों को देख और अपडेट कर सकते हैं, और सेटिंग्स बदल सकते हैं	يمكنه عرض كل الطلاب وتحديثهم وتغيير الإعدادات
+Can view students of one programme	एक प्रोग्राम के छात्रों को देख सकते हैं	يمكنه عرض طلاب برنامج واحد
+Change rules	नियम बदलें	تغيير القواعد
+Changed score settings	स्कोर सेटिंग्स बदलीं	غيّر إعدادات الدرجة
+Changed staff access	स्टाफ़ एक्सेस बदला	غيّر وصول الموظفين
+Choose a person from your college's staff.	अपने कॉलेज के स्टाफ़ में से किसी को चुनें।	اختر شخصًا من موظفي كليتك.
+Choose a programme	प्रोग्राम चुनें	اختر برنامجًا
+Choose a programme from the list, or all programmes.	सूची से प्रोग्राम चुनें, या सभी प्रोग्राम।	اختر برنامجًا من القائمة، أو كل البرامج.
+Choose a programme from the list.	सूची से प्रोग्राम चुनें।	اختر برنامجًا من القائمة.
+Choose a programme to view as its director.	उसके निदेशक के रूप में देखने के लिए प्रोग्राम चुनें।	اختر برنامجًا لعرضه كمديره.
+Choose fixed pay or fixed plus variable.	फ़िक्स्ड वेतन या फ़िक्स्ड और वेरिएबल चुनें।	اختر الراتب الثابت أو الثابت مع المتغير.
+Choose job, higher studies or own venture.	नौकरी, उच्च शिक्षा या अपना व्यवसाय चुनें।	اختر وظيفة أو دراسات عليا أو مشروعًا خاصًا.
+Choose placed, higher studies, own venture, still looking or opted out.	प्लेस्ड, उच्च शिक्षा, अपना व्यवसाय, अभी तलाश में या बाहर चुनें।	اختر: توظّف، دراسات عليا، مشروع خاص، لا يزال يبحث، أو انسحب.
+Choose placement cell head, placement staff, Dean or programme director.	प्लेसमेंट सेल प्रमुख, प्लेसमेंट स्टाफ़, डीन या प्रोग्राम निदेशक चुनें।	اختر رئيس خلية التوظيف أو موظف التوظيف أو العميد أو مدير البرنامج.
+Choose the CSV file.	CSV फ़ाइल चुनें।	اختر ملف CSV.
+Choose the director's programme.	निदेशक का प्रोग्राम चुनें।	اختر برنامج المدير.
+Choose the offer the student accepted.	छात्र द्वारा स्वीकार किया गया ऑफ़र चुनें।	اختر العرض الذي قبله الطالب.
+Choose the offer you accepted, with its joining date.	अपना स्वीकार किया गया ऑफ़र उसकी जॉइनिंग तारीख के साथ चुनें।	اختر العرض الذي قبلته، مع تاريخ الالتحاق.
+Choose the student and write the reason.	छात्र चुनें और कारण लिखें।	اختر الطالب واكتب السبب.
+Choose your batch from the list.	सूची से अपना बैच चुनें।	اختر دفعتك من القائمة.
+Choose your plan after graduation.	स्नातक के बाद की अपनी योजना चुनें।	اختر خطتك بعد التخرج.
+Choose your programme and batch from the list.	सूची से अपना प्रोग्राम और बैच चुनें।	اختر برنامجك ودفعتك من القائمة.
+Choose your programme and specialisation from the list.	सूची से अपना प्रोग्राम और विशेषज्ञता चुनें।	اختر برنامجك وتخصصك من القائمة.
+Class 10 %	कक्षा 10 %	الصف العاشر %
+Class 10 marks	कक्षा 10 के अंक	درجات الصف العاشر
+Class 10 marks (%)	कक्षा 10 के अंक (%)	درجات الصف العاشر (%)
+Class 12 %	कक्षा 12 %	الصف الثاني عشر %
+Class 12 marks	कक्षा 12 के अंक	درجات الصف الثاني عشر
+Class 12 marks (%)	कक्षा 12 के अंक (%)	درجات الصف الثاني عشر (%)
+Close a season	सीज़न बंद करें	إغلاق موسم
+Close job	नौकरी बंद करें	إغلاق الوظيفة
+Close season	सीज़न बंद करें	إغلاق الموسم
+Closed	बंद	مغلق
+Closed season	सीज़न बंद किया	أغلق موسمًا
+Closes	बंद होता है	يُغلق
+Closes on	बंद होने की तारीख	تاريخ الإغلاق
+College	कॉलेज	الكلية
+Company *	कंपनी *	الشركة *
+Confirm details	विवरण की पुष्टि करें	تأكيد التفاصيل
+Confirm outcome	परिणाम की पुष्टि करें	تأكيد النتيجة
+Confirm the offer first.	पहले ऑफ़र की पुष्टि करें।	أكّد العرض أولًا.
+Confirmed by your college	आपके कॉलेज द्वारा पुष्टि	مؤكد من كليتك
+Confirmed by your college.	आपके कॉलेज द्वारा पुष्टि की गई।	أكدته كليتك.
+Confirmed by your college. Changing anything sends it back for confirmation.	आपके कॉलेज द्वारा पुष्टि की गई। कुछ भी बदलने पर यह फिर से पुष्टि के लिए जाएगा।	أكدته كليتك. أي تغيير يعيده للتأكيد.
+Confirmed details	विवरण की पुष्टि की	أكّد التفاصيل
+Confirmed offer	ऑफ़र की पुष्टि की	أكّد العرض
+Confirmed outcome	परिणाम की पुष्टि की	أكّد النتيجة
+Correct details	विवरण सुधारें	تصحيح التفاصيل
+Corrected details	विवरण सुधारे	صحّح التفاصيل
+Current CGPA or percentage *	वर्तमान CGPA या प्रतिशत *	المعدل التراكمي الحالي أو النسبة *
+Cut-offs must be from 1 to 100.	कट-ऑफ़ 1 से 100 के बीच होने चाहिए।	يجب أن تكون الحدود من 1 إلى 100.
+Dean	डीन	العميد
+Delete	हटाएँ	حذف
+Deleted offer	ऑफ़र हटाया	حذف عرضًا
+Details confirmed	विवरण पुष्ट	التفاصيل مؤكدة
+Details confirmed.	विवरण की पुष्टि हुई।	تم تأكيد التفاصيل.
+Details not confirmed	विवरण पुष्ट नहीं	التفاصيل غير مؤكدة
+Details saved and confirmed.	विवरण सहेजे गए और पुष्टि हुई।	تم حفظ التفاصيل وتأكيدها.
+Download as Excel.	Excel के रूप में डाउनलोड करें।	نزّل بصيغة Excel.
+Download as PDF or Excel.	PDF या Excel के रूप में डाउनलोड करें।	نزّل بصيغة PDF أو Excel.
+Downloaded report	रिपोर्ट डाउनलोड की	نزّل التقرير
+Downloaded shortlist	शॉर्टलिस्ट डाउनलोड की	نزّل القائمة المختصرة
+Downloaded student list	छात्र सूची डाउनलोड की	نزّل قائمة الطلاب
+Due	नियत तारीख	الموعد
+Each of resume, tests and interviews at least	रिज़्यूमे, टेस्ट और इंटरव्यू में से हर एक कम से कम	كل من السيرة الذاتية والاختبارات والمقابلات على الأقل
+Each weight must be from 0 to 100.	हर वेटेज 0 से 100 के बीच होना चाहिए।	يجب أن يكون كل وزن من 0 إلى 100.
+Eligible	पात्र	مؤهل
+End year	अंतिम वर्ष	سنة الانتهاء
+Enter the company.	कंपनी लिखें।	أدخل الشركة.
+Enter the start and end year.	प्रारंभ और अंतिम वर्ष लिखें।	أدخل سنة البداية والنهاية.
+Enter your current CGPA or percentage.	अपना वर्तमान CGPA या प्रतिशत लिखें।	أدخل معدلك التراكمي الحالي أو نسبتك.
+Enter your roll number or student ID.	अपना रोल नंबर या छात्र ID लिखें।	أدخل رقمك الجامعي أو رقم الطالب.
+Every opened record and every download, newest first.	हर खोला गया रिकॉर्ड और हर डाउनलोड, नवीनतम पहले।	كل سجل فُتح وكل تنزيل، الأحدث أولًا.
+Everyone invited	सभी आमंत्रित	كل المدعوين
+Everyone is eligible.	सभी पात्र हैं।	الجميع مؤهلون.
+Final outcome	अंतिम परिणाम	النتيجة النهائية
+Fixed pay a year	वार्षिक फ़िक्स्ड वेतन	الراتب الثابت سنويًا
+Fixed pay only	केवल फ़िक्स्ड वेतन	الراتب الثابت فقط
+Fixed plus variable	फ़िक्स्ड और वेरिएबल	الثابت مع المتغير
+Follow-up not found.	फ़ॉलो-अप नहीं मिला।	لم يتم العثور على المتابعة.
+From the student	छात्र द्वारा	من الطالب
+Graduating	स्नातक होने वाले	المتخرجون
+Graduation %	स्नातक %	التخرج %
+Graduation marks	स्नातक के अंक	درجات التخرج
+Graduation marks (%)	स्नातक के अंक (%)	درجات التخرج (%)
+Handled by	ज़िम्मेदार	المسؤول
+Hidden	छिपा	مخفي
+Hidden programme	छिपा प्रोग्राम	برنامج مخفي
+Hide	छिपाएँ	إخفاء
+Higher studies	उच्च शिक्षा	دراسات عليا
+Higher studies %	उच्च शिक्षा %	الدراسات العليا %
+Highest score	सबसे ऊँचा स्कोर	أعلى درجة
+I accepted this offer	मैंने यह ऑफ़र स्वीकार किया	قبلت هذا العرض
+I agree to share this with my institute. I can withdraw at any time.	मैं इसे अपने संस्थान के साथ साझा करने के लिए सहमत हूँ। मैं कभी भी वापस ले सकता/सकती हूँ।	أوافق على مشاركة هذا مع مؤسستي. يمكنني الانسحاب في أي وقت.
+Improving	सुधार हो रहा है	في تحسّن
+Improving from	सुधार हो रहा है, से	في تحسّن من
+In progress	प्रगति पर	قيد التنفيذ
+In use	उपयोग में	قيد الاستخدام
+Invitations	आमंत्रण	الدعوات
+Job Ready	नौकरी के लिए तैयार	جاهز للوظيفة
+Job Ready at	नौकरी के लिए तैयार, पर	جاهز للوظيفة عند
+Job description not found.	जॉब डिस्क्रिप्शन नहीं मिला।	لم يتم العثور على الوصف الوظيفي.
+Joining date	जॉइनिंग तारीख	تاريخ الالتحاق
+Kairoz admin. Every record you open is logged.	Kairoz एडमिन। आपके द्वारा खोला गया हर रिकॉर्ड दर्ज होता है।	مسؤول Kairoz. يُسجَّل كل سجل تفتحه.
+Keep at least one placement cell head.	कम से कम एक प्लेसमेंट सेल प्रमुख रखें।	أبقِ رئيسًا واحدًا على الأقل لخلية التوظيف.
+Last activity	अंतिम गतिविधि	آخر نشاط
+Letter	पत्र	الخطاب
+Level	स्तर	المستوى
+Longest inactive	सबसे लंबे समय से निष्क्रिय	الأطول خمولًا
+Lowest score	सबसे कम स्कोर	أدنى درجة
+Manage sharing	साझा करना प्रबंधित करें	إدارة المشاركة
+Me	मैं	أنا
+Median fixed + variable	माध्य फ़िक्स्ड + वेरिएबल	الوسيط الثابت + المتغير
+Median fixed pay	माध्य फ़िक्स्ड वेतन	وسيط الراتب الثابت
+Minimum CGPA (out of 10)	न्यूनतम CGPA (10 में से)	الحد الأدنى للمعدل (من 10)
+Mock interviews	मॉक इंटरव्यू	المقابلات التجريبية
+Mock tests	मॉक टेस्ट	الاختبارات التجريبية
+My outcome this season	इस सीज़न में मेरा परिणाम	نتيجتي هذا الموسم
+My readiness	मेरी तैयारी	جاهزيتي
+Needs Attention	ध्यान देने की ज़रूरत	يحتاج إلى اهتمام
+Next	अगला	التالي
+No activity yet	अभी तक कोई गतिविधि नहीं	لا نشاط بعد
+No backlogs	कोई बैकलॉग नहीं	بلا مواد متأخرة
+No college has been set up yet.	अभी तक कोई कॉलेज सेट नहीं किया गया।	لم يتم إعداد أي كلية بعد.
+No college has invited you	किसी कॉलेज ने आपको आमंत्रित नहीं किया है	لم تدعُك أي كلية
+No college has invited you.	किसी कॉलेज ने आपको आमंत्रित नहीं किया है।	لم تدعُك أي كلية.
+No final outcome yet.	अभी कोई अंतिम परिणाम नहीं।	لا توجد نتيجة نهائية بعد.
+No job descriptions yet.	अभी कोई जॉब डिस्क्रिप्शन नहीं।	لا توجد أوصاف وظيفية بعد.
+No letter was uploaded for this offer.	इस ऑफ़र के लिए कोई पत्र अपलोड नहीं हुआ।	لم يُرفع خطاب لهذا العرض.
+No notes yet.	अभी कोई नोट नहीं।	لا ملاحظات بعد.
+No offers recorded yet.	अभी कोई ऑफ़र दर्ज नहीं।	لم تُسجَّل عروض بعد.
+No offers yet.	अभी कोई ऑफ़र नहीं।	لا عروض بعد.
+No record.	कोई रिकॉर्ड नहीं।	لا يوجد سجل.
+No score	कोई स्कोर नहीं	لا درجة
+No seasons closed yet.	अभी कोई सीज़न बंद नहीं हुआ।	لم يُغلق أي موسم بعد.
+No students are sharing their progress yet	अभी कोई छात्र अपनी प्रगति साझा नहीं कर रहा	لا يشارك أي طالب تقدمه بعد
+No students match.	कोई छात्र मेल नहीं खाता।	لا يوجد طلاب مطابقون.
+Nobody	कोई नहीं	لا أحد
+Nobody invited yet.	अभी किसी को आमंत्रित नहीं किया।	لم يُدعَ أحد بعد.
+Nobody meets the rules yet.	अभी कोई नियमों पर खरा नहीं उतरता।	لا أحد يستوفي القواعد بعد.
+Nobody needs help right now.	अभी किसी को मदद की ज़रूरत नहीं।	لا أحد يحتاج إلى مساعدة الآن.
+Nobody on this list.	इस सूची में कोई नहीं।	لا أحد في هذه القائمة.
+Nobody yet	अभी कोई नहीं	لا أحد بعد
+Not Yet Assessed	अभी आकलन नहीं हुआ	لم يُقيَّم بعد
+Not accepted	स्वीकार नहीं किया	غير مقبول
+Not confirmed	पुष्टि नहीं	غير مؤكد
+Not confirmed yet	अभी पुष्टि नहीं हुई	لم يُؤكَّد بعد
+Not given	नहीं दिया	غير مُدخل
+Not on the follow-up list.	फ़ॉलो-अप सूची में नहीं।	ليس في قائمة المتابعة.
+Note	नोट	ملاحظة
+Note saved.	नोट सहेजा गया।	تم حفظ الملاحظة.
+Notes	नोट्स	الملاحظات
+Nothing yet.	अभी कुछ नहीं।	لا شيء بعد.
+Offer added.	ऑफ़र जोड़ा गया।	تمت إضافة العرض.
+Offer conversion %	ऑफ़र रूपांतरण %	نسبة التحويل إلى عروض %
+Offer date	ऑफ़र तारीख	تاريخ العرض
+Offer deleted.	ऑफ़र हटाया गया।	تم حذف العرض.
+Offer not found.	ऑफ़र नहीं मिला।	لم يتم العثور على العرض.
+Offer or admission letter	ऑफ़र या प्रवेश पत्र	خطاب العرض أو القبول
+Offer saved. Your college will confirm it.	ऑफ़र सहेजा गया। आपका कॉलेज इसकी पुष्टि करेगा।	تم حفظ العرض. ستؤكده كليتك.
+Offered	ऑफ़र किया	تاريخ العرض
+Official email	आधिकारिक ईमेल	البريد الرسمي
+On follow-up	फ़ॉलो-अप पर	في المتابعة
+Only a college's placement team can open this.	इसे केवल कॉलेज की प्लेसमेंट टीम खोल सकती है।	لا يفتح هذا إلا فريق التوظيف في الكلية.
+Only the placement cell head can change settings.	सेटिंग्स केवल प्लेसमेंट सेल प्रमुख बदल सकते हैं।	لا يغيّر الإعدادات إلا رئيس خلية التوظيف.
+Open Job Hunting Agent	Job Hunting Agent खोलें	فتح وكيل البحث عن عمل
+Open and in progress	खुले और प्रगति पर	المفتوحة وقيد التنفيذ
+Open job descriptions	खुले जॉब डिस्क्रिप्शन	الأوصاف الوظيفية المفتوحة
+Open resume	रिज़्यूमे खोलें	فتح السيرة الذاتية
+Open the follow-up list	फ़ॉलो-अप सूची खोलें	فتح قائمة المتابعة
+Open to all	सभी के लिए खुला	مفتوح للجميع
+Opened offer letter	ऑफ़र पत्र खोला	فتح خطاب العرض
+Opened record	रिकॉर्ड खोला	فتح السجل
+Opened resume	रिज़्यूमे खोला	فتح السيرة الذاتية
+Opted out	बाहर हुए	انسحب
+Or upload it (PDF, DOCX or TXT)	या इसे अपलोड करें (PDF, DOCX या TXT)	أو ارفعه (PDF أو DOCX أو TXT)
+Outcome confirmed.	परिणाम की पुष्टि हुई।	تم تأكيد النتيجة.
+Overdue	समय सीमा पार	متأخر
+Own venture	अपना व्यवसाय	مشروع خاص
+Paste the job description or upload the file.	जॉब डिस्क्रिप्शन पेस्ट करें या फ़ाइल अपलोड करें।	الصق الوصف الوظيفي أو ارفع الملف.
+Percentage	प्रतिशत	نسبة مئوية
+Placement	प्लेसमेंट	التوظيف
+Placement %	प्लेसमेंट %	التوظيف %
+Placement cell head	प्लेसमेंट सेल प्रमुख	رئيس خلية التوظيف
+Placement cell, Dean and your programme director	प्लेसमेंट सेल, डीन और आपके प्रोग्राम निदेशक	خلية التوظيف والعميد ومدير برنامجك
+Placement status	प्लेसमेंट स्थिति	حالة التوظيف
+Plan after graduation	स्नातक के बाद की योजना	الخطة بعد التخرج
+Plan after graduation *	स्नातक के बाद की योजना *	الخطة بعد التخرج *
+Practice consistency	अभ्यास की नियमितता	انتظام التدريب
+Previous	पिछला	السابق
+Programme	प्रोग्राम	البرنامج
+Programme and batch not set	प्रोग्राम और बैच तय नहीं	البرنامج والدفعة غير محددين
+Programme and specialisation *	प्रोग्राम और विशेषज्ञता *	البرنامج والتخصص *
+Programme director	प्रोग्राम निदेशक	مدير البرنامج
+Programme not found.	प्रोग्राम नहीं मिला।	لم يتم العثور على البرنامج.
+Programmes (none ticked: all)	प्रोग्राम (कोई न चुना: सभी)	البرامج (بدون تحديد: الكل)
+Programmes and specialisations	प्रोग्राम और विशेषज्ञताएँ	البرامج والتخصصات
+Readiness score	तैयारी स्कोर	درجة الجاهزية
+Reason	कारण	السبب
+Registered	पंजीकृत	مسجّل
+Reminder sent and emailed.	रिमाइंडर भेजा और ईमेल किया गया।	أُرسل التذكير وأُرسل بالبريد.
+Reminder sent. They see it when they sign in.	रिमाइंडर भेजा गया। साइन इन करने पर वे इसे देखेंगे।	أُرسل التذكير. سيرونه عند تسجيل الدخول.
+Removed from shortlist	शॉर्टलिस्ट से हटाया	أزاله من القائمة المختصرة
+Reopen job	नौकरी फिर से खोलें	إعادة فتح الوظيفة
+Review and choose	देखें और चुनें	المراجعة والاختيار
+Role	भूमिका	الدور
+Roll number	रोल नंबर	الرقم الجامعي
+Roll number or student ID *	रोल नंबर या छात्र ID *	الرقم الجامعي أو رقم الطالب *
+Rules	नियम	القواعد
+Rules saved.	नियम सहेजे गए।	تم حفظ القواعد.
+Salary in reports	रिपोर्ट में वेतन	الراتب في التقارير
+Save access	एक्सेस सहेजें	حفظ الوصول
+Save and confirm	सहेजें और पुष्टि करें	الحفظ والتأكيد
+Save and recalculate	सहेजें और फिर से गणना करें	الحفظ وإعادة الحساب
+Save details	विवरण सहेजें	حفظ التفاصيل
+Save job description	जॉब डिस्क्रिप्शन सहेजें	حفظ الوصف الوظيفي
+Save note	नोट सहेजें	حفظ الملاحظة
+Save outcome	परिणाम सहेजें	حفظ النتيجة
+Save rules	नियम सहेजें	حفظ القواعد
+Saved without names when a season is closed, so three-year figures stay complete after old accounts are deleted.	सीज़न बंद होने पर बिना नामों के सहेजा जाता है, ताकि पुराने खाते हटने के बाद भी तीन साल के आँकड़े पूरे रहें।	تُحفظ دون أسماء عند إغلاق الموسم، لتبقى أرقام السنوات الثلاث كاملة بعد حذف الحسابات القديمة.
+Saved.	सहेजा गया।	تم الحفظ.
+Saved. Your college will confirm it.	सहेजा गया। आपका कॉलेज इसकी पुष्टि करेगा।	تم الحفظ. ستؤكده كليتك.
+Saved. Your college will confirm the details.	सहेजा गया। आपका कॉलेज विवरण की पुष्टि करेगा।	تم الحفظ. ستؤكد كليتك التفاصيل.
+Saves this year's figures for every programme from the confirmed outcomes.	पुष्ट परिणामों से हर प्रोग्राम के इस साल के आँकड़े सहेजता है।	يحفظ أرقام هذا العام لكل برنامج من النتائج المؤكدة.
+Scale	पैमाना	المقياس
+Scores appear here once students start practising	छात्रों के अभ्यास शुरू करने पर स्कोर यहाँ दिखेंगे	تظهر الدرجات هنا عندما يبدأ الطلاب التدريب
+Scores have not been calculated yet	स्कोर की अभी गणना नहीं हुई	لم تُحسب الدرجات بعد
+Season saved.	सीज़न सहेजा गया।	تم حفظ الموسم.
+Select again to delete	हटाने के लिए फिर से चुनें	اختر مرة أخرى للحذف
+Select again to stop sharing	साझा करना बंद करने के लिए फिर से चुनें	اختر مرة أخرى لإيقاف المشاركة
+Select again to switch off	बंद करने के लिए फिर से चुनें	اختر مرة أخرى للإيقاف
+Send a reminder	रिमाइंडर भेजें	إرسال تذكير
+Share your progress with your institute?	अपनी प्रगति अपने संस्थान के साथ साझा करें?	هل تشارك تقدمك مع مؤسستك؟
+Shortlist	शॉर्टलिस्ट	القائمة المختصرة
+Shortlisted	शॉर्टलिस्ट किए गए	في القائمة المختصرة
+Staff access	स्टाफ़ एक्सेस	وصول الموظفين
+Staff member not found.	स्टाफ़ सदस्य नहीं मिला।	لم يتم العثور على الموظف.
+Staff sign in with their official college email. Switch someone off when they leave the role.	स्टाफ़ अपने आधिकारिक कॉलेज ईमेल से साइन इन करते हैं। किसी के भूमिका छोड़ने पर उसे बंद करें।	يسجّل الموظفون الدخول ببريد الكلية الرسمي. أوقف وصول من يترك منصبه.
+Start year	प्रारंभ वर्ष	سنة البداية
+Status	स्थिति	الحالة
+Status must be confirmed or unconfirmed.	स्थिति पुष्ट या अपुष्ट होनी चाहिए।	يجب أن تكون الحالة مؤكدة أو غير مؤكدة.
+Status must be open or closed.	स्थिति खुली या बंद होनी चाहिए।	يجب أن تكون الحالة مفتوحة أو مغلقة.
+Status must be open, in progress or closed.	स्थिति खुली, प्रगति पर या बंद होनी चाहिए।	يجب أن تكون الحالة مفتوحة أو قيد التنفيذ أو مغلقة.
+Still looking	अभी तलाश में	لا يزال يبحث
+Students are added each night with the reason: no activity for 21 days, a score below 50, a drop of 10 points in 30 days, or not assessed 14 days after registering.	छात्र हर रात कारण के साथ जोड़े जाते हैं: 21 दिन तक कोई गतिविधि नहीं, 50 से कम स्कोर, 30 दिनों में 10 अंक की गिरावट, या पंजीकरण के 14 दिन बाद भी आकलन नहीं।	يُضاف الطلاب كل ليلة مع السبب: لا نشاط لمدة 21 يومًا، أو درجة أقل من 50، أو انخفاض 10 نقاط خلال 30 يومًا، أو عدم التقييم بعد 14 يومًا من التسجيل.
+Students pick from this list, so every report counts each course once.	छात्र इसी सूची से चुनते हैं, ताकि हर रिपोर्ट हर कोर्स को एक बार गिने।	يختار الطلاب من هذه القائمة، فتحسب كل التقارير كل مقرر مرة واحدة.
+Switch off	बंद करें	إيقاف
+Switched off	बंद किया गया	موقوف
+Switched off staff	स्टाफ़ बंद किया	أوقف موظفًا
+Thank you. You now share your progress with your college.	धन्यवाद। अब आप अपनी प्रगति अपने कॉलेज के साथ साझा करते हैं।	شكرًا. أنت تشارك تقدمك الآن مع كليتك.
+The Improving cut-off must be below the Job Ready cut-off.	सुधार वाला कट-ऑफ़ नौकरी के लिए तैयार वाले कट-ऑफ़ से कम होना चाहिए।	يجب أن يكون حد "في تحسّن" أقل من حد "جاهز للوظيفة".
+The file is no longer available.	फ़ाइल अब उपलब्ध नहीं है।	الملف لم يعد متاحًا.
+The letter is larger than 5 MB.	पत्र 5 MB से बड़ा है।	الخطاب أكبر من 5 ميغابايت.
+The offer must be accepted, with a joining date, before the student counts as placed.	छात्र को प्लेस्ड गिनने से पहले ऑफ़र जॉइनिंग तारीख के साथ स्वीकार होना चाहिए।	يجب قبول العرض مع تاريخ الالتحاق قبل احتساب الطالب موظَّفًا.
+The resume is shown once the student agrees to the updated sharing wording.	छात्र के नई साझा करने की शर्तों से सहमत होने पर रिज़्यूमे दिखेगा।	تظهر السيرة الذاتية بعد موافقة الطالب على صيغة المشاركة المحدّثة.
+The student has not entered academic details yet.	छात्र ने अभी शैक्षणिक विवरण नहीं भरे हैं।	لم يُدخل الطالب التفاصيل الأكاديمية بعد.
+The student has not entered these yet	छात्र ने अभी ये नहीं भरे हैं	لم يُدخلها الطالب بعد
+They will not see:	वे नहीं देखेंगे:	لن يروا:
+They will see:	वे देखेंगे:	سيرون:
+This batch belongs to another programme.	यह बैच दूसरे प्रोग्राम का है।	هذه الدفعة تتبع برنامجًا آخر.
+This file is larger than 2 MB.	यह फ़ाइल 2 MB से बड़ी है।	هذا الملف أكبر من 2 ميغابايت.
+This link has expired. Open the record again.	यह लिंक समाप्त हो गया है। रिकॉर्ड फिर से खोलें।	انتهت صلاحية هذا الرابط. افتح السجل مرة أخرى.
+This student agreed to share scores only. The resume is shown after they agree to the updated wording.	इस छात्र ने केवल स्कोर साझा करने की सहमति दी है। नई शर्तों से सहमत होने के बाद रिज़्यूमे दिखेगा।	وافق هذا الطالب على مشاركة الدرجات فقط. تظهر السيرة الذاتية بعد موافقته على الصيغة المحدّثة.
+This student already has an open follow-up.	इस छात्र का पहले से एक खुला फ़ॉलो-अप है।	لدى هذا الطالب متابعة مفتوحة بالفعل.
+This student has not uploaded a resume yet.	इस छात्र ने अभी रिज़्यूमे अपलोड नहीं किया है।	لم يرفع هذا الطالب سيرة ذاتية بعد.
+This student is already on the list for this reason.	यह छात्र इस कारण से पहले से सूची में है।	هذا الطالب في القائمة لهذا السبب بالفعل.
+This student is not eligible for this job.	यह छात्र इस नौकरी के लिए पात्र नहीं है।	هذا الطالب غير مؤهل لهذه الوظيفة.
+This student was reminded recently. Try again later.	इस छात्र को हाल ही में याद दिलाया गया था। बाद में फिर कोशिश करें।	تم تذكير هذا الطالب مؤخرًا. حاول لاحقًا.
+Tick the box to agree, or choose Not now.	सहमत होने के लिए बॉक्स चुनें, या अभी नहीं चुनें।	ضع علامة في المربع للموافقة، أو اختر ليس الآن.
+Today	आज	اليوم
+Undid offer confirmation	ऑफ़र की पुष्टि वापस ली	ألغى تأكيد العرض
+Undo confirm	पुष्टि वापस लें	إلغاء التأكيد
+Upload	अपलोड करें	رفع
+Upload a CSV file (in Excel: File, Save as, CSV).	CSV फ़ाइल अपलोड करें (Excel में: File, Save as, CSV)।	ارفع ملف CSV (في Excel: ملف، حفظ باسم، CSV).
+Upload list	सूची अपलोड करें	رفع القائمة
+Upload the offer or admission letter as PDF, PNG or JPG.	ऑफ़र या प्रवेश पत्र PDF, PNG या JPG के रूप में अपलोड करें।	ارفع خطاب العرض أو القبول بصيغة PDF أو PNG أو JPG.
+Upload the student list	छात्र सूची अपलोड करें	رفع قائمة الطلاب
+Uploaded earlier years	पिछले वर्ष अपलोड किए	رفع السنوات السابقة
+Uploaded student list	छात्र सूची अपलोड की	رفع قائمة الطلاب
+Use Kairoz starting point	Kairoz का शुरुआती मान इस्तेमाल करें	استخدام نقطة بداية Kairoz
+Use a closing date like 2027-01-31.	2027-01-31 जैसी अंतिम तारीख लिखें।	استخدم تاريخ إغلاق مثل 2027-01-31.
+Use a due date like 2027-01-31.	2027-01-31 जैसी नियत तारीख लिखें।	استخدم موعدًا مثل 2027-01-31.
+Use again	फिर से इस्तेमाल करें	الاستخدام مجددًا
+Variable pay	वेरिएबल वेतन	الراتب المتغير
+Viewing as	इस रूप में देख रहे हैं	العرض بصفة
+Waiting for an answer	जवाब की प्रतीक्षा	بانتظار الرد
+Waiting for confirmation	पुष्टि की प्रतीक्षा	بانتظار التأكيد
+Weights and cut-offs must be whole numbers.	वेटेज और कट-ऑफ़ पूर्ण संख्याएँ होनी चाहिए।	يجب أن تكون الأوزان والحدود أعدادًا صحيحة.
+What	क्या	ماذا
+Who	कौन	من
+Who needs help this week	इस सप्ताह किसे मदद चाहिए	من يحتاج إلى مساعدة هذا الأسبوع
+Who opened what	किसने क्या खोला	من فتح ماذا
+Why	क्यों	السبب
+Work experience (months)	कार्य अनुभव (महीने)	الخبرة العملية (بالأشهر)
+Write the note first.	पहले नोट लिखें।	اكتب الملاحظة أولًا.
+Write why this student needs help.	लिखें कि इस छात्र को मदद क्यों चाहिए।	اكتب لماذا يحتاج هذا الطالب إلى مساعدة.
+Year	वर्ष	السنة
+Yearly totals	वार्षिक योग	الإجماليات السنوية
+Yes	हाँ	نعم
+Yesterday	कल	أمس
+You are not sharing with a college.	आप किसी कॉलेज के साथ साझा नहीं कर रहे।	أنت لا تشارك مع أي كلية.
+You can only place students in your own programme.	आप छात्रों को केवल अपने प्रोग्राम में रख सकते हैं।	يمكنك وضع الطلاب في برنامجك فقط.
+You can use Job Hunting Agent either way.	आप दोनों तरह से Job Hunting Agent इस्तेमाल कर सकते हैं।	يمكنك استخدام وكيل البحث عن عمل في الحالتين.
+You cannot open this college.	आप यह कॉलेज नहीं खोल सकते।	لا يمكنك فتح هذه الكلية.
+You share your progress with	आप अपनी प्रगति साझा करते हैं:	أنت تشارك تقدمك مع
+You stopped sharing. Your college can no longer see your record.	आपने साझा करना बंद कर दिया। आपका कॉलेज अब आपका रिकॉर्ड नहीं देख सकता।	أوقفت المشاركة. لم تعد كليتك ترى سجلك.
+Your college confirms these before they are used for shortlists.	शॉर्टलिस्ट में इस्तेमाल से पहले आपका कॉलेज इनकी पुष्टि करता है।	تؤكد كليتك هذه التفاصيل قبل استخدامها في القوائم المختصرة.
+Your placement cell has confirmed your outcome. Ask them to change it.	आपकी प्लेसमेंट सेल ने आपके परिणाम की पुष्टि कर दी है। बदलने के लिए उनसे कहें।	أكدت خلية التوظيف نتيجتك. اطلب منهم تغييرها.
+Your programme has not been set. Ask the placement cell head.	आपका प्रोग्राम तय नहीं किया गया है। प्लेसमेंट सेल प्रमुख से पूछें।	لم يُحدَّد برنامجك. اسأل رئيس خلية التوظيف.
+Your role cannot do this.	आपकी भूमिका यह नहीं कर सकती।	لا يمكن لدورك القيام بهذا.
+Your weakest part is	आपका सबसे कमज़ोर हिस्सा है	أضعف جزء لديك هو
+for institutions, by Kairoz	संस्थानों के लिए, Kairoz द्वारा	للمؤسسات، من Kairoz
+has updated what it asks to see.	ने बदल दिया है कि वह क्या देखना चाहता है।	حدّثت ما تطلب الاطلاع عليه.
+placed plus higher studies is more than graduating	प्लेस्ड और उच्च शिक्षा मिलाकर स्नातक होने वालों से अधिक हैं	مجموع الموظَّفين والدراسات العليا أكبر من عدد المتخرجين
+resume, academic details, test and interview scores, readiness level and placement status.	रिज़्यूमे, शैक्षणिक विवरण, टेस्ट और इंटरव्यू स्कोर, तैयारी स्तर और प्लेसमेंट स्थिति।	السيرة الذاتية والتفاصيل الأكاديمية ودرجات الاختبارات والمقابلات ومستوى الجاهزية وحالة التوظيف.
+would like to support your placement and asks you to share your progress.	आपके प्लेसमेंट में मदद करना चाहता है और आपसे प्रगति साझा करने को कहता है।	تودّ دعم توظيفك وتطلب منك مشاركة تقدمك.
+year, graduating, placed and higher studies are needed	वर्ष, स्नातक होने वाले, प्लेस्ड और उच्च शिक्षा ज़रूरी हैं	السنة والمتخرجون والموظَّفون والدراسات العليا مطلوبة
+your interview answers or the jobs you apply to outside campus drives.	आपके इंटरव्यू उत्तर या कैंपस ड्राइव के बाहर की नौकरियाँ जिनके लिए आप आवेदन करते हैं।	إجابات مقابلاتك أو الوظائف التي تتقدم لها خارج حملات الحرم الجامعي.
+Job descriptions	जॉब डिस्क्रिप्शन	الأوصاف الوظيفية
+Reports	रिपोर्ट	التقارير
+Settings	सेटिंग्स	الإعدادات
+College sharing	कॉलेज के साथ साझा करना	المشاركة مع الكلية
+Student record	छात्र रिकॉर्ड	سجل الطالب
 Admin	एडमिन	المسؤول
 Admin sign in	एडमिन साइन इन	تسجيل دخول المسؤول
 For Kairoz admins only. We'll email you a 6-digit code.	केवल Kairoz एडमिन के लिए। हम आपको 6 अंकों का कोड ईमेल करेंगे।	لمسؤولي Kairoz فقط. سنرسل إليك رمزًا من 6 أرقام.
@@ -1300,6 +1675,33 @@ when you ask for a cover letter, a review or a coaching note, the text it needs 
 # (English regex, Hindi template, Arabic template). $1 = captured value,
 # translated when it is itself interface text; $L1 = a translated list.
 PATTERNS = [
+    (r"Your request for (.+) was sent and is waiting for review\. You get an email when it is decided; then sign in on Placement team with the same email\.",
+     "$1 के लिए आपका अनुरोध भेजा गया है और समीक्षा की प्रतीक्षा में है। निर्णय होने पर आपको ईमेल मिलेगा; फिर उसी ईमेल से प्लेसमेंट टीम पर साइन इन करें।",
+     "أُرسل طلبك لـ $1 وهو بانتظار المراجعة. ستصلك رسالة عند اتخاذ القرار، ثم سجّل الدخول من فريق التوظيف بالبريد نفسه."),
+    (r"You are signed in as (.+)\. This email becomes the placement team's sign-in\.",
+     "आप $1 के रूप में साइन इन हैं। यही ईमेल प्लेसमेंट टीम का साइन-इन बनेगा।", "أنت مسجّل الدخول باسم $1. يصبح هذا البريد بريد تسجيل دخول فريق التوظيف."),
+    (r"(\d+) of (\d+) students are ready for placement", "$2 में से $1 छात्र प्लेसमेंट के लिए तैयार हैं", "$1 من أصل $2 طالبًا جاهزون للتوظيف"),
+    (r"Updated last night at (.+)", "पिछली रात $1 बजे अपडेट हुआ", "حُدّث الليلة الماضية الساعة $1"),
+    (r"Updated today at (.+)", "आज $1 बजे अपडेट हुआ", "حُدّث اليوم الساعة $1"),
+    (r"Updated (.+) at (.+)", "$1 को $2 बजे अपडेट हुआ", "حُدّث في $1 الساعة $2"),
+    (r"(\d+) invited students? (?:has|have) not agreed to share\.", "$1 आमंत्रित छात्रों ने साझा करने की सहमति नहीं दी है।", "$1 من الطلاب المدعوين لم يوافقوا على المشاركة."),
+    (r"See all (\d+)", "सभी $1 देखें", "عرض الكل ($1)"),
+    (r"(\d+) eligible", "$1 पात्र", "$1 مؤهلون"),
+    (r"(\d+) eligible students?", "$1 पात्र छात्र", "$1 طالبًا مؤهلًا"),
+    (r"(\d+) students? (?:is|are) not eligible", "$1 छात्र पात्र नहीं हैं", "$1 طالبًا غير مؤهلين"),
+    (r"(\d+) shortlisted", "$1 शॉर्टलिस्ट", "$1 في القائمة المختصرة"),
+    (r"(\d+) students?", "$1 छात्र", "$1 طالبًا"),
+    (r"(\d+) days ago", "$1 दिन पहले", "قبل $1 يومًا"),
+    (r"Score is (\d+)", "स्कोर $1 है", "الدرجة $1"),
+    (r"No activity for (\d+) days", "$1 दिनों से कोई गतिविधि नहीं", "لا نشاط منذ $1 يومًا"),
+    (r"Score fell (\d+) points in (\d+) days", "$2 दिनों में स्कोर $1 अंक गिरा", "انخفضت الدرجة $1 نقطة خلال $2 يومًا"),
+    (r"Registered (\d+) days ago, not assessed", "$1 दिन पहले पंजीकृत, आकलन नहीं हुआ", "مسجّل منذ $1 يومًا، لم يُقيَّم"),
+    (r"Can view students of (.+) only", "केवल $1 के छात्रों को देख सकते हैं", "يمكنه عرض طلاب $1 فقط"),
+    (r"Confirmed by (.+) on (.+)", "$1 द्वारा $2 को पुष्टि", "أكّده $1 في $2"),
+    (r"Page (\d+) of (\d+)", "पृष्ठ $1 / $2", "الصفحة $1 من $2"),
+    (r"Weakest part: (.+)\.", "सबसे कमज़ोर हिस्सा: $1।", "أضعف جزء: $1."),
+    (r"(\d+)% of the score", "स्कोर का $1%", "$1% من الدرجة"),
+    (r"Worked out with (.+)'s settings\.", "$1 की सेटिंग्स से गणना की गई।", "محسوبة بإعدادات $1."),
     (r"Everyone who already has an account: (\d+) people", "जिनका पहले से खाता है: $1 लोग", "كل من لديه حساب بالفعل: $1 أشخاص"),
     (r"Removed by (.+), (.+)", "$1 द्वारा हटाया गया, $2", "أزاله $1، $2"),
     (r"Approved by (.+), (.+)", "$1 द्वारा स्वीकृत, $2", "وافق عليه $1، $2"),

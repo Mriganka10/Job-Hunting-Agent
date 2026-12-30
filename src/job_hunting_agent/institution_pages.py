@@ -7,90 +7,6 @@ from html import escape
 
 from .pages import _ESCAPE_JS, _PAGE_STYLE, app_shell
 
-_INSTITUTION_BODY = r"""
-  <section class="inst-intro">
-    <p class="muted" style="max-width:72ch">Progress of the students who accepted your invitation. Students choose whether to share, and they can see exactly what you see.</p>
-    <div class="controls" style="margin-top:14px">
-      __PICKER__
-      <div><span class="control-label" id="inst-tabs-label">Section</span>
-        <div class="segmented" id="inst-tabs" role="group" aria-labelledby="inst-tabs-label">
-          <button type="button" data-tab="report" aria-pressed="true">Report</button>
-          <button type="button" data-tab="students" aria-pressed="false">Students</button>
-          <button type="button" data-tab="jds" aria-pressed="false">Job descriptions</button>
-          <button type="button" data-tab="followup" aria-pressed="false">Follow-up</button>
-        </div></div>
-    </div>
-  </section>
-
-  <div data-tab-panel="report">
-    <section class="controls inst-filters" aria-label="Filters">
-      <label><span class="control-label">Batch</span><select id="f-batch"><option value="">All batches</option></select></label>
-      <label><span class="control-label">Course</span><select id="f-course"><option value="">All courses</option></select></label>
-      <label><span class="control-label">Specialisation</span><select id="f-specialisation"><option value="">All specialisations</option></select></label>
-      <label><span class="control-label">Compare by</span><select id="f-group"><option value="batch">Batch</option><option value="course">Course</option><option value="specialisation">Specialisation</option></select></label>
-      <div class="btn-row inst-downloads"><a class="btn" id="dl-pdf" href="#">Download PDF</a><a class="btn" id="dl-xlsx" href="#">Download Excel</a></div>
-      <span class="muted" id="report-status" role="status"></span>
-    </section>
-    <section class="kpis" id="inst-kpis" aria-label="Summary"></section>
-    <section class="panel"><div class="panel-head"><div><h2 id="compare-title">Compare by batch</h2>
-      <p class="muted">Start is each student's first score; now is their latest. Readiness is the average of the latest resume, mock test and interview scores.</p></div></div>
-      <div id="compare"></div></section>
-    <section class="panel"><div class="panel-head"><div><h2>Company readiness</h2>
-      <p class="muted">For each job description you shared: how many students show 60% or more of its skills, and how they did in its mock test.</p></div></div>
-      <div id="companies"></div></section>
-    <section class="panel"><div class="panel-head"><h2>Students</h2>
-      <label class="inst-search"><span class="visually-hidden">Search students</span><input id="student-search" type="search" placeholder="Search name or email" autocomplete="off"></label></div>
-      <div id="student-table"></div></section>
-  </div>
-
-  <div data-tab-panel="students" hidden>
-    <section class="panel"><div class="panel-head"><div><h2>Invite students</h2>
-      <p class="muted">One student per line: email, batch, course, specialisation. Only the email is needed. You can also upload a CSV saved from a spreadsheet.</p></div></div>
-      <form id="invite-form" class="inst-form" novalidate autocomplete="off">
-        <label class="field"><span class="field-label">Students</span>
-          <textarea id="invite-text" rows="6" placeholder="riya.sen@college.edu, MBA 2025-27, MBA, Marketing"></textarea></label>
-        <label class="field"><span class="field-label">Or upload a CSV</span> <span class="field-hint">Optional</span><input id="invite-file" type="file" accept=".csv,.txt"></label>
-        <label class="check"><input type="checkbox" id="invite-email" checked> <span>Email the invitation</span></label>
-        <p class="muted" id="invite-email-note"></p>
-        <div class="btn-row"><button class="btn btn-primary" type="submit">Invite</button></div>
-        <p class="fill-status" id="invite-result" role="status"></p>
-      </form></section>
-    <section class="panel"><div class="panel-head"><h2>Invited students</h2></div><div id="members"></div></section>
-  </div>
-
-  <div data-tab-panel="jds" hidden>
-    <section class="panel"><div class="panel-head"><div><h2>Share a job description</h2>
-      <p class="muted">Upload a job description once. Each chosen student gets it on their Job description page with a tailored resume, matched and missing skills, interview questions and a mock test.</p></div></div>
-      <form id="share-form" class="inst-form" novalidate autocomplete="off">
-        <div class="grid-2"><label class="field"><span class="field-label">Company</span> <span class="field-hint">Optional</span><input id="share-company" maxlength="80"></label>
-          <label class="field"><span class="field-label">Role</span> <span class="field-hint">Optional; read from the description if left empty</span><input id="share-title" maxlength="80"></label></div>
-        <label class="field"><span class="field-label">Job description</span><textarea id="share-text" rows="8" placeholder="Paste the full job description"></textarea></label>
-        <label class="field"><span class="field-label">Or upload PDF or Word</span> <span class="field-hint">Optional</span><input id="share-file" type="file" accept=".pdf,.docx,.txt"></label>
-        <fieldset class="field"><legend class="field-label">Share with</legend><div class="inst-batches" id="share-batches"></div></fieldset>
-        <div class="btn-row"><button class="btn btn-primary" type="submit">Share with students</button></div>
-        <p class="fill-status" id="share-result" role="status"></p>
-      </form></section>
-    <section class="panel"><div class="panel-head"><h2>Shared job descriptions</h2></div><div id="jd-shared"></div></section>
-  </div>
-
-  <div data-tab-panel="followup" hidden>
-    <section class="panel"><div class="panel-head"><div><h2>Students who need a nudge</h2>
-      <p class="muted">Students with no sign-in, run, mock test or interview in this period. A reminder shows on their dashboard and is emailed when email is set up. Each student gets at most one reminder every 3 days.</p></div>
-      <label><span class="control-label">Inactive for</span><select id="f-inactive"><option value="7">7 days or more</option><option value="14">14 days or more</option><option value="30">30 days or more</option></select></label></div>
-      <div id="inactive"></div>
-      <form id="remind-form" class="inst-form" novalidate>
-        <label class="field"><span class="field-label">Message</span><textarea id="remind-text" rows="3" maxlength="500"></textarea></label>
-        <div class="btn-row"><button class="btn btn-primary" type="submit" id="remind-send">Send reminder to selected</button></div>
-        <p class="fill-status" id="remind-result" role="status"></p>
-      </form></section>
-  </div>
-
-  <dialog class="drawer" id="student-drawer" aria-labelledby="student-drawer-title">
-    <div class="drawer-head"><h2 id="student-drawer-title" style="font-size:19px">Student</h2><button class="btn btn-icon btn-quiet" id="student-drawer-close" type="button" aria-label="Close">×</button></div>
-    <div class="drawer-body" id="student-drawer-body"></div>
-  </dialog>
-"""
-
 _INSTITUTION_STYLE = r"""<style>
   .ux .inst-filters { margin-bottom: 16px; }
   .ux .inst-downloads { margin-inline-start: auto; }
@@ -125,24 +41,6 @@ _INSTITUTION_STYLE = r"""<style>
   .ux .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   @media (max-width: 720px) { .ux .inst-downloads { margin-inline-start: 0; } .ux .inst-search input { min-width: 0; width: 100%; } }
 </style>"""
-
-
-def institution_page(user_email: str, managed: list[dict], is_admin: bool = False) -> str:
-    if len(managed) > 1:
-        options = "".join(f'<option value="{int(item["id"])}">{escape(item["name"])}</option>' for item in managed)
-        picker = f'<label><span class="control-label">Institution</span><select id="inst-picker">{options}</select></label>'
-    else:
-        picker = f'<div><span class="control-label">Institution</span><strong class="inst-name">{escape(managed[0]["name"])}</strong></div>'
-    body = _INSTITUTION_BODY.replace("__PICKER__", picker)
-    return app_shell("Placement team", user_email, body, active="institution", scripts=("/static/ui/institution.js",),
-                     is_admin=is_admin, extra_head=_PAGE_STYLE + _INSTITUTION_STYLE + _boot_script(managed))
-
-
-def _boot_script(managed: list[dict]) -> str:
-    data = json.dumps([{"id": int(item["id"]), "name": str(item["name"])} for item in managed])
-    # "</" cannot appear inside a script element; escape it so a name can never close the tag.
-    safe = data.replace("</", "<\\/")
-    return f"<script>window.JHA_INSTITUTIONS = {safe};</script>"
 
 
 _ADMIN_BODY = r"""
@@ -255,7 +153,7 @@ _REQUEST_BODY = r"""
     <h2>Request a placement team account</h2>
     <p class="muted" style="max-width:70ch">For a college's training and placement team. Once Kairoz approves, you can invite your students, share job descriptions with batches and see the progress of students who choose to share it with you.</p>
     <ul class="membership-list" style="max-width:70ch">
-      <li>You are signed in as <b>__EMAIL__</b>. This email becomes the placement team's sign-in, so use your official college email if you have one.</li>
+      <li>__WHO__</li>
       <li>Kairoz checks every request before creating the account. You get an email when it is decided.</li>
       <li>Students decide for themselves whether to share their progress with you, and they can stop at any time.</li>
     </ul>
@@ -263,6 +161,7 @@ _REQUEST_BODY = r"""
   <div id="req-state"></div>
   <section class="panel" id="req-form-panel">
     <form id="req-form" class="inst-form" novalidate autocomplete="off">
+      __EMAIL_FIELD__
       <div class="grid-2">
         <label class="field"><span class="field-label">Institution name <span class="req" aria-hidden="true">*</span></span><input id="r-name" maxlength="120" required></label>
         <label class="field"><span class="field-label">City</span> <span class="field-hint">Optional</span><input id="r-city" maxlength="60"></label>
@@ -270,7 +169,7 @@ _REQUEST_BODY = r"""
         <label class="field"><span class="field-label">Your role</span> <span class="field-hint">Optional</span><input id="r-role" maxlength="80"></label>
         <label class="field"><span class="field-label">Phone</span> <span class="field-hint">Optional</span><input id="r-phone" type="tel" maxlength="20"></label>
         <label class="field"><span class="field-label">Website</span> <span class="field-hint">Optional</span><input id="r-website" maxlength="200"></label>
-        <label class="field"><span class="field-label">Students</span> <span class="field-hint">Optional</span><select id="r-students"><option value="">Choose</option>__RANGES__</select></label>
+        <label class="field"><span class="field-label">Students</span> <span class="field-hint">Optional</span><select id="r-students"><option value=""></option>__RANGES__</select></label>
       </div>
       <label class="field"><span class="field-label">Other placement team emails</span> <span class="field-hint">Optional, up to 4, separated by commas</span><input id="r-extra" maxlength="400"></label>
       <label class="field"><span class="field-label">Anything else</span> <span class="field-hint">Optional</span><textarea id="r-message" rows="3" maxlength="500"></textarea></label>
@@ -281,7 +180,12 @@ _REQUEST_BODY = r"""
 """
 
 _REQUEST_SCRIPT = _ESCAPE_JS + r"""
-    const value = (id) => document.getElementById(id).value;
+    const value = (id) => (document.getElementById(id) || { value: '' }).value;
+    const signedIn = document.body.hasAttribute('data-jha-account');
+    function sent(name) {
+      document.getElementById('req-state').innerHTML = `<div class="notice warn"><span>Your request for <b>${escapeHtml(name)}</b> was sent and is waiting for review. You get an email when it is decided; then sign in on Placement team with the same email.</span></div>`;
+      document.getElementById('req-form-panel').hidden = true;
+    }
     function show(data) {
       const state = document.getElementById('req-state');
       const panel = document.getElementById('req-form-panel');
@@ -300,17 +204,20 @@ _REQUEST_SCRIPT = _ESCAPE_JS + r"""
         panel.hidden = false;
       }
     }
-    async function load() { try { show(await api('/api/institution-requests/mine')); } catch (error) { UI.toast(error.message, 'bad'); } }
+    async function load() {
+      if (!signedIn) return;   // someone who cannot sign in yet just fills in the form
+      try { show(await api('/api/institution-requests/mine')); } catch (error) { UI.toast(error.message, 'bad'); }
+    }
     document.getElementById('req-form').addEventListener('submit', async (event) => {
       event.preventDefault();
       const error = document.getElementById('r-error');
       error.textContent = '';
       try {
         await api('/api/institution-requests', { method: 'POST', body: {
-          institution_name: value('r-name'), city: value('r-city'), contact_name: value('r-contact'), role: value('r-role'),
+          email: value('r-email'), institution_name: value('r-name'), city: value('r-city'), contact_name: value('r-contact'), role: value('r-role'),
           phone: value('r-phone'), website: value('r-website'), students: value('r-students'), extra_admins: value('r-extra'), message: value('r-message') } });
         UI.toast('Request sent.', 'good');
-        load();
+        if (signedIn) load(); else sent(value('r-name'));
       } catch (failure) { error.textContent = failure.message; }
     });
     load();
@@ -318,7 +225,15 @@ _REQUEST_SCRIPT = _ESCAPE_JS + r"""
 
 
 def request_page(user_email: str, ranges: tuple[str, ...], is_admin: bool = False) -> str:
+    """Open without signing in: a new placement team cannot sign in until Kairoz approves the request."""
     options = "".join(f"<option>{escape(item)}</option>" for item in ranges)
-    body = _REQUEST_BODY.replace("__EMAIL__", escape(user_email)).replace("__RANGES__", options)
+    if user_email:
+        who = f"You are signed in as <b>{escape(user_email)}</b>. This email becomes the placement team's sign-in."
+        email_field = ""
+    else:
+        who = "The email you give becomes the placement team's sign-in, so use your official college email."
+        email_field = ('<label class="field"><span class="field-label">Official email <span class="req" aria-hidden="true">*</span></span>'
+                       '<input id="r-email" type="email" maxlength="254" autocomplete="email" required></label>')
+    body = _REQUEST_BODY.replace("__WHO__", who).replace("__EMAIL_FIELD__", email_field).replace("__RANGES__", options)
     return app_shell("Placement team account", user_email, body, active="", script=_REQUEST_SCRIPT,
                      is_admin=is_admin, extra_head=_PAGE_STYLE + _INSTITUTION_STYLE)
