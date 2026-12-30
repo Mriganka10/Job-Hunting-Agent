@@ -545,6 +545,7 @@ USER_TABLES = (
     ("institution_members", "user_email"), ("institution_jd_copies", "user_email"), ("institution_reminders", "user_email"),
     ("institution_requests", "user_email"),
     ("ai_results", "user_email"),
+    ("access_requests", "user_email"), ("user_details", "user_email"),
     ("otp_codes", "email"), ("email_verifications", "email"),
 )
 
@@ -561,6 +562,9 @@ def delete_user_rows(user_email: str) -> dict[str, int]:
         for table, column in USER_TABLES:
             cursor = _q(conn, f"DELETE FROM {table} WHERE {column} = ?", (normalized,))
             removed[table] = int(cursor.rowcount or 0)
+        # An approval for this one email goes with the account (domains stay).
+        cursor = _q(conn, "DELETE FROM access_grants WHERE kind = 'email' AND value = ?", (normalized,))
+        removed["access_grants"] = int(cursor.rowcount or 0)
         cursor = _q(conn, "DELETE FROM users WHERE email = ?", (normalized,))
         removed["users"] = int(cursor.rowcount or 0)
         _q(conn, "DELETE FROM audit_log WHERE user_email = ?", (normalized,))

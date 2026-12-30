@@ -264,12 +264,12 @@ _REQUEST_BODY = r"""
   <section class="panel" id="req-form-panel">
     <form id="req-form" class="inst-form" novalidate autocomplete="off">
       <div class="grid-2">
-        <label class="field"><span class="field-label">Institution name <span class="req" aria-hidden="true">*</span></span><input id="r-name" maxlength="120" required placeholder="Sister Nivedita University"></label>
-        <label class="field"><span class="field-label">City</span> <span class="field-hint">Optional</span><input id="r-city" maxlength="60" placeholder="Kolkata"></label>
+        <label class="field"><span class="field-label">Institution name <span class="req" aria-hidden="true">*</span></span><input id="r-name" maxlength="120" required></label>
+        <label class="field"><span class="field-label">City</span> <span class="field-hint">Optional</span><input id="r-city" maxlength="60"></label>
         <label class="field"><span class="field-label">Your name <span class="req" aria-hidden="true">*</span></span><input id="r-contact" maxlength="80" required></label>
-        <label class="field"><span class="field-label">Your role</span> <span class="field-hint">Optional</span><input id="r-role" maxlength="80" placeholder="Training and Placement Officer"></label>
-        <label class="field"><span class="field-label">Phone</span> <span class="field-hint">Optional</span><input id="r-phone" type="tel" maxlength="20" placeholder="+91 98300 12345"></label>
-        <label class="field"><span class="field-label">Website</span> <span class="field-hint">Optional</span><input id="r-website" maxlength="200" placeholder="www.college.edu.in"></label>
+        <label class="field"><span class="field-label">Your role</span> <span class="field-hint">Optional</span><input id="r-role" maxlength="80"></label>
+        <label class="field"><span class="field-label">Phone</span> <span class="field-hint">Optional</span><input id="r-phone" type="tel" maxlength="20"></label>
+        <label class="field"><span class="field-label">Website</span> <span class="field-hint">Optional</span><input id="r-website" maxlength="200"></label>
         <label class="field"><span class="field-label">Students</span> <span class="field-hint">Optional</span><select id="r-students"><option value="">Choose</option>__RANGES__</select></label>
       </div>
       <label class="field"><span class="field-label">Other placement team emails</span> <span class="field-hint">Optional, up to 4, separated by commas</span><input id="r-extra" maxlength="400"></label>

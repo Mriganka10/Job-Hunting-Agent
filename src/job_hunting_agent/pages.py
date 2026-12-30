@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from html import escape
 
-ASSET_VERSION = "20261229d"
+ASSET_VERSION = "20261230d"
 # Arabic faces are loaded by unicode-range, so English pages
 # download only the Latin files.
 FONTS_URL = (
@@ -72,6 +72,7 @@ _ICONS = {
     "overview": '<path d="M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-4H4zM14 4v4h6V4z"/>',
     "run": '<circle cx="12" cy="12" r="8"/><path d="M10 8.5v7l5.5-3.5z"/>',
     "history": '<path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4"/><path d="M12 8v4l3 2"/>',
+    "people": '<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="9" r="2.4"/><path d="M15.5 14.2A4.5 4.5 0 0 1 21 18.5"/>',
     "jobs": '<rect x="3.5" y="7" width="17" height="12" rx="2"/><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M3.5 12.5h17"/>',
     "resume": '<path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 7 20z" transform="translate(-1 0)"/><path d="M9 12h6M9 15.5h6M13 3.5v4h4"/>',
     "approvals": '<path d="M4 6.5h16v11H4z"/><path d="m4.5 7 7.5 6 7.5-6"/>',
@@ -155,7 +156,11 @@ def app_shell(
         account = _nav_link("/privacy", "Privacy &amp; my data", "privacy", active, "privacy")
         if _manages_institution(user_email):
             account += _nav_link("/institution", "Placement team", "institution", active, "institution")
-        if is_admin:
+        from .access import is_admin as _is_admin
+
+        if is_admin or _is_admin(user_email):
+            account += _nav_link("/admin/access", "Access", "privacy", active, "access")
+            account += _nav_link("/admin/people", "People", "people", active, "people")
             account += _nav_link("/admin/metrics", "Admin metrics", "admin", active, "admin")
             account += _nav_link("/admin/institutions", "Institutions", "institution", active, "institutions")
         from .db import account_name
@@ -733,6 +738,8 @@ _PRIVACY_SCRIPT = _ESCAPE_JS + r"""
 
 
 def privacy_page(user_email: str, purpose: str, retention_days: int, version: str, is_admin: bool = False) -> str:
+    from .access import is_staff as _is_staff
+
     signed_in = bool(user_email)
     controls = (
         f"""
@@ -742,6 +749,7 @@ def privacy_page(user_email: str, purpose: str, retention_days: int, version: st
       <button class="btn" type="submit" id="account-name-save">Save</button><span class="muted" id="account-name-status" role="status"></span></form></section>
   <section class="panel" aria-labelledby="ai-consent-title"><h2 id="ai-consent-title">Writing and review help</h2>
     <div id="ai-consent-slot" data-ai-consent="full"></div></section>
+  {"" if _is_staff(user_email) else '<section class="panel" aria-labelledby="details-title"><h2 id="details-title">Your details</h2><p class="muted" style="margin-bottom:12px">Name, mobile and your course or subject, as you gave them when you started. Only Kairoz admins see them.</p><a class="btn" href="/welcome">Edit your details</a></section>'}
   <section class="panel" aria-labelledby="membership-title"><h2 id="membership-title">Your institution</h2>
     <div id="membership-slot" data-membership="full"><p class="muted">No placement team has invited you. When one does, you choose here whether to share your progress with them.</p></div></section>
   <section class="panel"><h2>Your consent</h2><div id="consent-state"><div class="skeleton" style="height:44px"></div></div></section>
@@ -766,6 +774,7 @@ def privacy_page(user_email: str, purpose: str, retention_days: int, version: st
       <li><strong>What we store:</strong> your resume file and text, profile (roles, skills, locations, links), job leads found for you, tailored resumes, mock test and interview answers and scores, and approval decisions.</li>
       <li><strong>What we never use:</strong> age, gender, religion, caste, marital status, photo or other personal attributes are not used for matching or scoring, and are removed before any review.</li>
       <li><strong>Writing and review help:</strong> when you ask for a cover letter, a review or a coaching note, the text it needs (resume, answers, scores) is processed by our service providers, who do not keep it. You can turn this off below.</li>
+      <li><strong>Your details:</strong> the details you give when you start (name, mobile, and your course, batch, specialisation and CGPA, or your subject, department and experience) are seen only by Kairoz admins, to manage access and support you and your college.</li>
       <li><strong>Retention:</strong> accounts with no sign-in for {int(retention_days)} days are deleted automatically.</li>
       <li><strong>Your rights:</strong> download or delete your data below at any time, or withdraw consent by deleting your account.</li>
     </ul>

@@ -71,7 +71,7 @@ def test_summary_computes_quality_and_triggers_alerts(signed_in, monkeypatch):
 def test_admin_metrics_need_admin_email(signed_in, monkeypatch):
     email, client, _ = signed_in
     assert client.get("/api/admin/metrics").status_code == 403
-    monkeypatch.setattr(web, "ADMIN_EMAILS", {email})
+    monkeypatch.setenv("JOB_AGENT_ADMIN_EMAILS", email)
     response = client.get("/api/admin/metrics?days=7")
     assert response.status_code == 200 and "recommendation_quality" in response.json()
     assert client.get("/admin/metrics").status_code == 200

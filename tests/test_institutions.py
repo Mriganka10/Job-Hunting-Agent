@@ -18,7 +18,7 @@ def _email(tag: str) -> str:
 
 def _setup(monkeypatch):
     kairoz = _email("kairoz")
-    monkeypatch.setattr(web, "ADMIN_EMAILS", {kairoz})
+    monkeypatch.setenv("JOB_AGENT_ADMIN_EMAILS", kairoz)
     staff, student = _email("placement"), _email("student")
     kairoz_client = authenticated_client(kairoz)
     created = kairoz_client.post("/api/admin/institutions", json={"name": "Sister Nivedita University", "admins": staff})
@@ -27,7 +27,7 @@ def _setup(monkeypatch):
 
 
 def test_only_kairoz_admins_create_institutions(monkeypatch):
-    monkeypatch.setattr(web, "ADMIN_EMAILS", set())
+    monkeypatch.setenv("JOB_AGENT_ADMIN_EMAILS", "")
     client = authenticated_client(_email("someone"))
     assert client.post("/api/admin/institutions", json={"name": "X College", "admins": "a@example.com"}).status_code == 403
     assert client.get("/institution").status_code == 403
@@ -148,7 +148,7 @@ def test_college_requests_an_account_and_kairoz_approves(monkeypatch):
     from job_hunting_agent.web import app
 
     kairoz = _email("kairoz")
-    monkeypatch.setattr(web, "ADMIN_EMAILS", {kairoz})
+    monkeypatch.setenv("JOB_AGENT_ADMIN_EMAILS", kairoz)
     # Signed out: sent to sign in, then straight back to the request page.
     anonymous = TestClient(app)
     first = anonymous.get("/institutions/request", follow_redirects=False)
@@ -188,7 +188,7 @@ def test_college_requests_an_account_and_kairoz_approves(monkeypatch):
 
 def test_rejected_request_can_be_sent_again(monkeypatch):
     kairoz = _email("kairoz")
-    monkeypatch.setattr(web, "ADMIN_EMAILS", {kairoz})
+    monkeypatch.setenv("JOB_AGENT_ADMIN_EMAILS", kairoz)
     officer = _email("officer")
     client = authenticated_client(officer)
     client.post("/api/institution-requests", json={"institution_name": "Unknown Institute", "contact_name": "Raj"})
