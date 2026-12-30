@@ -430,6 +430,7 @@ age, gender, religion, caste, marital status, photo or other personal attributes
 AI services:	AI सेवाएँ:	خدمات الذكاء الاصطناعي:
 when enabled, parts of your resume or answers are sent to an AI provider for feedback, without storing them at the provider.	चालू होने पर, फ़ीडबैक के लिए आपके रिज़्यूमे या उत्तरों के हिस्से AI प्रदाता को भेजे जाते हैं, प्रदाता के पास संग्रहित किए बिना।	عند التفعيل، تُرسل أجزاء من سيرتك أو إجاباتك إلى مزوّد ذكاء اصطناعي للحصول على ملاحظات، دون تخزينها لدى المزوّد.
 Retention:	संग्रहण अवधि:	الاحتفاظ:
+the details you give when you start (name, mobile, and your course, batch, specialisation and CGPA, or your subject, department and experience) are seen only by Kairoz admins, to manage access and support you and your college.	शुरुआत में दी गई आपकी जानकारी (नाम, मोबाइल, और आपका कोर्स, बैच, विशेषज्ञता और CGPA, या आपका विषय, विभाग और अनुभव) केवल Kairoz एडमिन देखते हैं, एक्सेस संभालने और आपकी व आपके कॉलेज की मदद के लिए।	التفاصيل التي تقدمها عند البدء (الاسم والجوال، ومقررك ودفعتك وتخصصك ومعدلك التراكمي، أو مادتك وقسمك وخبرتك) لا يراها إلا مسؤولو Kairoz، لإدارة الوصول ودعمك ودعم كليتك.
 Your rights:	आपके अधिकार:	حقوقك:
 download or delete your data below at any time, or withdraw consent by deleting your account.	नीचे कभी भी अपना डेटा डाउनलोड या डिलीट करें, या अपना खाता डिलीट करके सहमति वापस लें।	نزّل بياناتك أو احذفها أدناه في أي وقت، أو اسحب موافقتك بحذف حسابك.
 Your consent	आपकी सहमति	موافقتك
@@ -1097,6 +1098,102 @@ Email being sent	ईमेल भेजा जा रहा है	جارٍ إر
 Written from your resume for this job, so the letter and resume agree.	इस नौकरी के आपके रिज़्यूमे से लिखा गया, ताकि पत्र और रिज़्यूमे मेल खाएँ।	مكتوب من سيرتك لهذه الوظيفة، ليتوافق الخطاب مع السيرة.
 Written from your main resume (no job-specific resume for this job yet).	आपके मुख्य रिज़्यूमे से लिखा गया (इस नौकरी के लिए अभी अलग रिज़्यूमे नहीं है)।	مكتوب من سيرتك الأساسية (لا توجد سيرة خاصة بهذه الوظيفة بعد).
 Saved to Your applications.	आपके आवेदनों में सहेजा गया।	حُفظ في طلباتك.
+A few details about you, once. They help Kairoz support you and your college.	आपके बारे में कुछ जानकारी, एक बार। इससे Kairoz आपकी और आपके कॉलेज की मदद कर पाता है।	بعض التفاصيل عنك، مرة واحدة. تساعد Kairoz على دعمك ودعم كليتك.
+A public email domain would let anyone in. Approve single emails instead.	सार्वजनिक ईमेल डोमेन से कोई भी आ सकता है। इसके बजाय अलग-अलग ईमेल स्वीकृत करें।	نطاق بريد عام يسمح لأي شخص بالدخول. وافق على عناوين بريد فردية بدلًا من ذلك.
+Access	एक्सेस	الوصول
+Access is by approval for now. Tell us who you are and Kairoz will get back to you.	अभी एक्सेस स्वीकृति से मिलता है। बताइए आप कौन हैं, Kairoz आपसे संपर्क करेगा।	الوصول حاليًا بالموافقة فقط. أخبرنا من أنت وستتواصل معك Kairoz.
+Access requests	एक्सेस अनुरोध	طلبات الوصول
+Add domain	डोमेन जोड़ें	إضافة نطاق
+Add email	ईमेल जोड़ें	إضافة بريد إلكتروني
+Admin access required.	एडमिन एक्सेस आवश्यक है।	يلزم وصول المسؤول.
+Always allowed	हमेशा अनुमति	مسموح دائمًا
+Approved college domains	स्वीकृत कॉलेज डोमेन	نطاقات الكليات المعتمدة
+Approved domain	स्वीकृत डोमेन	نطاق معتمد
+Approved email	स्वीकृत ईमेल	بريد معتمد
+Approved emails	स्वीकृत ईमेल	عناوين البريد المعتمدة
+Approved.	स्वीकृत।	تمت الموافقة.
+Approved. They have been emailed.	स्वीकृत। उन्हें ईमेल भेज दिया गया है।	تمت الموافقة. أُرسل إليهم بريد إلكتروني.
+Approve	स्वीकृत करें	موافقة
+Teacher	शिक्षक	معلم
+Placement staff	प्लेसमेंट स्टाफ़	موظفو التوظيف
+Choose student, teacher or placement staff.	छात्र, शिक्षक या प्लेसमेंट स्टाफ़ चुनें।	اختر طالبًا أو معلمًا أو موظف توظيف.
+Enter your institution name.	अपने संस्थान का नाम लिखें।	أدخل اسم مؤسستك.
+Remove	हटाएँ	إزالة
+Domain	डोमेन	النطاق
+Rejected.	अस्वीकृत।	تم الرفض.
+Batch / department	बैच / विभाग	الدفعة / القسم
+Course / subject	कोर्स / विषय	المقرر / المادة
+Specialisation / experience	विशेषज्ञता / अनुभव	التخصص / الخبرة
+Choose email or domain.	ईमेल या डोमेन चुनें।	اختر بريدًا إلكترونيًا أو نطاقًا.
+Choose student or teacher.	छात्र या शिक्षक चुनें।	اختر طالبًا أو معلمًا.
+Choose whether you are a student or a teacher.	चुनें कि आप छात्र हैं या शिक्षक।	اختر ما إذا كنت طالبًا أو معلمًا.
+College or organisation	कॉलेज या संस्था	الكلية أو المؤسسة
+Details not filled	जानकारी नहीं भरी	لم تُملأ التفاصيل
+Not filled	नहीं भरा	غير مملوء
+Domain approved.	डोमेन स्वीकृत।	تمت الموافقة على النطاق.
+Email approved.	ईमेल स्वीकृत।	تمت الموافقة على البريد الإلكتروني.
+Enter CGPA as a number, for example 8.2.	CGPA संख्या में लिखें, जैसे 8.2।	أدخل المعدل التراكمي رقمًا، مثل 8.2.
+Enter CGPA on a 10-point scale (0 to 10).	CGPA 10-अंक पैमाने पर लिखें (0 से 10)।	أدخل المعدل التراكمي على مقياس من 10 (من 0 إلى 10).
+Enter a domain like college.edu.in.	college.edu.in जैसा डोमेन लिखें।	أدخل نطاقًا مثل college.edu.in.
+Enter a mobile number with 10 digits (with +91 or your country code if you like).	10 अंकों का मोबाइल नंबर लिखें (चाहें तो +91 या अपने देश के कोड के साथ)।	أدخل رقم جوال من 10 أرقام (مع +91 أو رمز بلدك إن شئت).
+Enter your college or organisation.	अपना कॉलेज या संस्था लिखें।	أدخل كليتك أو مؤسستك.
+Enter your experience in years (0 to 60).	अपना अनुभव वर्षों में लिखें (0 से 60)।	أدخل خبرتك بالسنوات (من 0 إلى 60).
+Enter your experience in years, for example 5.	अपना अनुभव वर्षों में लिखें, जैसे 5।	أدخل خبرتك بالسنوات، مثل 5.
+Everyone	सभी	الجميع
+Everyone who signed in	साइन इन करने वाले सभी	كل من سجّل الدخول
+Everyone whose email ends with this domain can sign in, for example a college's own email domain.	जिनका ईमेल इस डोमेन पर खत्म होता है, वे सभी साइन इन कर सकते हैं, जैसे किसी कॉलेज का अपना ईमेल डोमेन।	يمكن لكل من ينتهي بريده بهذا النطاق تسجيل الدخول، مثل نطاق البريد الخاص بكلية.
+Fill in your details first.	पहले अपनी जानकारी भरें।	املأ تفاصيلك أولًا.
+Fill these in once to start using Job Hunting Agent. Only Kairoz admins see them; you can change them later on Privacy & my data.	Job Hunting Agent शुरू करने के लिए इन्हें एक बार भरें। इन्हें केवल Kairoz एडमिन देखते हैं; आप इन्हें बाद में गोपनीयता और मेरा डेटा पर बदल सकते हैं।	املأ هذه مرة واحدة لبدء استخدام وكيل البحث عن عمل. لا يراها إلا مسؤولو Kairoz، ويمكنك تغييرها لاحقًا من الخصوصية وبياناتي.
+I am a	मैं हूँ	أنا
+Invited by college	कॉलेज द्वारा आमंत्रित	مدعو من الكلية
+Job Hunting Agent is open by approval for now. Kairoz checks every request; you get an email when it is decided.	Job Hunting Agent अभी स्वीकृति से खुला है। Kairoz हर अनुरोध देखता है; निर्णय होने पर आपको ईमेल मिलेगा।	وكيل البحث عن عمل متاح حاليًا بالموافقة. تراجع Kairoz كل طلب، وستصلك رسالة عند اتخاذ القرار.
+Job Hunting Agent is open by approval for now. Request access and we will email you when it is approved.	Job Hunting Agent अभी स्वीकृति से खुला है। एक्सेस का अनुरोध करें, स्वीकृत होने पर हम आपको ईमेल करेंगे।	وكيل البحث عن عمل متاح حاليًا بالموافقة. اطلب الوصول وسنراسلك عند الموافقة.
+Joined	जुड़े	انضم
+Kairoz admin	Kairoz एडमिन	مسؤول Kairoz
+Kairoz only	केवल Kairoz	Kairoz فقط
+Kairoz only: Kairoz emails, the always-allowed emails and the people you approve below can sign in. Everyone else can request access.	केवल Kairoz: Kairoz ईमेल, हमेशा अनुमति वाले ईमेल और नीचे आपके स्वीकृत लोग साइन इन कर सकते हैं। बाकी सभी एक्सेस का अनुरोध कर सकते हैं।	Kairoz فقط: يمكن لبريد Kairoz والعناوين المسموح بها دائمًا ومن توافق عليهم أدناه تسجيل الدخول. ويمكن للآخرين طلب الوصول.
+Kairoz staff	Kairoz स्टाफ़	فريق Kairoz
+Mobile	मोबाइल	الجوال
+Mobile number	मोबाइल नंबर	رقم الجوال
+No access	एक्सेस नहीं	لا وصول
+No access yet? Request access	अभी एक्सेस नहीं? एक्सेस का अनुरोध करें	ليس لديك وصول بعد؟ اطلب الوصول
+Note (optional)	नोट (वैकल्पिक)	ملاحظة (اختياري)
+Open sign-in	साइन इन खोलें	فتح تسجيل الدخول
+Open sign-in to everyone	सभी के लिए साइन इन खोलें	فتح تسجيل الدخول للجميع
+Open to everyone	सभी के लिए खुला	مفتوح للجميع
+Open to everyone: any email can sign in.	सभी के लिए खुला: कोई भी ईमेल साइन इन कर सकता है।	مفتوح للجميع: يمكن لأي بريد تسجيل الدخول.
+Optional, out of 10	वैकल्पिक, 10 में से	اختياري، من 10
+People	लोग	الأشخاص
+People who asked to use the tool. Approving lets that email sign in and sends them an email.	जिन लोगों ने टूल इस्तेमाल करने को कहा। स्वीकृत करने पर वह ईमेल साइन इन कर सकता है और उन्हें ईमेल जाता है।	أشخاص طلبوا استخدام الأداة. الموافقة تتيح لذلك البريد تسجيل الدخول وترسل إليهم رسالة.
+Placement teams and students invited by an institution created on Institutions	संस्थान पेज पर बनाई गई संस्था द्वारा आमंत्रित प्लेसमेंट टीमें और छात्र	فرق التوظيف والطلاب المدعوون من مؤسسة أُنشئت في صفحة المؤسسات
+Removed.	हटाया गया।	تمت الإزالة.
+Request access	एक्सेस का अनुरोध करें	طلب الوصول
+Request sent. Kairoz will email you when it is approved.	अनुरोध भेजा गया। स्वीकृत होने पर Kairoz आपको ईमेल करेगा।	أُرسل الطلب. ستراسلك Kairoz عند الموافقة.
+Save and continue	सहेजें और आगे बढ़ें	حفظ ومتابعة
+Search people	लोग खोजें	البحث عن أشخاص
+Sending your request…	आपका अनुरोध भेजा जा रहा है…	جارٍ إرسال طلبك…
+Sign-in is now Kairoz only.	साइन इन अब केवल Kairoz के लिए है।	تسجيل الدخول الآن لـ Kairoz فقط.
+Sign-in is now open to everyone.	साइन इन अब सभी के लिए खुला है।	تسجيل الدخول مفتوح الآن للجميع.
+Speciality or subject	विशेषज्ञता या विषय	التخصص أو المادة
+Switch back to Kairoz only	फिर से केवल Kairoz करें	العودة إلى Kairoz فقط
+Teacher or placement staff	शिक्षक या प्लेसमेंट स्टाफ़	معلم أو موظف توظيف
+Teachers	शिक्षक	المعلمون
+The details each person filled in. Only Kairoz admins see this page.	हर व्यक्ति द्वारा भरी गई जानकारी। यह पेज केवल Kairoz एडमिन देखते हैं।	التفاصيل التي ملأها كل شخص. لا يرى هذه الصفحة إلا مسؤولو Kairoz.
+These people can sign in while the tool is Kairoz only.	टूल केवल Kairoz होने पर भी ये लोग साइन इन कर सकते हैं।	يمكن لهؤلاء تسجيل الدخول حين تكون الأداة لـ Kairoz فقط.
+This email can already sign in. Go back to sign in and request your code.	यह ईमेल पहले से साइन इन कर सकता है। साइन इन पर वापस जाएँ और अपना कोड मँगाएँ।	يمكن لهذا البريد تسجيل الدخول بالفعل. ارجع إلى تسجيل الدخول واطلب رمزك.
+This request was already decided.	इस अनुरोध पर पहले ही निर्णय हो चुका है।	تم البت في هذا الطلب بالفعل.
+Unknown access mode.	अज्ञात एक्सेस मोड।	وضع وصول غير معروف.
+Waiting	प्रतीक्षा में	قيد الانتظار
+Who can sign in	कौन साइन इन कर सकता है	من يمكنه تسجيل الدخول
+Your details could not be saved.	आपकी जानकारी सहेजी नहीं जा सकी।	تعذّر حفظ تفاصيلك.
+Your request could not be sent.	आपका अनुरोध भेजा नहीं जा सका।	تعذّر إرسال طلبك.
+Edit your details	अपनी जानकारी बदलें	تعديل تفاصيلك
+No requests waiting.	कोई अनुरोध प्रतीक्षा में नहीं।	لا توجد طلبات في الانتظار.
+Nobody matches.	कोई मेल नहीं खाता।	لا يوجد تطابق.
+None yet.	अभी कोई नहीं।	لا شيء بعد.
+Name, mobile and your course or subject, as you gave them when you started. Only Kairoz admins see them.	नाम, मोबाइल और आपका कोर्स या विषय, जैसा आपने शुरुआत में दिया था। इन्हें केवल Kairoz एडमिन देखते हैं।	الاسم والجوال ومقررك أو مادتك كما أدخلتها عند البدء. لا يراها إلا مسؤولو Kairoz.
+Your details:	आपकी जानकारी:	تفاصيلك:
+Enter a phone number: +91 and the 10-digit number.	फ़ोन नंबर दर्ज करें: +91 और 10 अंकों का नंबर।	أدخل رقم الهاتف: ‎+91 ثم الرقم المكوّن من 10 أرقام.
 Run history	रन इतिहास	سجل التشغيل
 New search	नई खोज	بحث جديد
 Start a new search	नई खोज शुरू करें	ابدأ بحثًا جديدًا
@@ -1157,6 +1254,15 @@ when you ask for a cover letter, a review or a coaching note, the text it needs 
 # (English regex, Hindi template, Arabic template). $1 = captured value,
 # translated when it is itself interface text; $L1 = a translated list.
 PATTERNS = [
+    (r"Last changed by (.+), (.+)\.", "अंतिम बदलाव $1 द्वारा, $2।", "آخر تغيير بواسطة $1، $2."),
+    (r"Added by (.+), (.+)", "$1 द्वारा जोड़ा गया, $2", "أضافه $1، $2"),
+    (r"Access request #(\d+)", "एक्सेस अनुरोध #$1", "طلب الوصول #$1"),
+    (r"Every email ending with (.+) \(admins\)", "$1 पर खत्म होने वाला हर ईमेल (एडमिन)", "كل بريد ينتهي بـ $1 (مسؤولون)"),
+    (r"(.+) \(allowed, not an admin\)", "$1 (अनुमति, एडमिन नहीं)", "$1 (مسموح، ليس مسؤولًا)"),
+    (r"(.+@.+) \(admin\)", "$1 (एडमिन)", "$1 (مسؤول)"),
+    (r"(.+) · decided by (.+)", "$1 · निर्णय $2 द्वारा", "$1 · قرّر $2"),
+    (r"(\d+) people", "$1 लोग", "$1 أشخاص"),
+    (r"1 person", "1 व्यक्ति", "شخص واحد"),
     (r"(.+) · ATS score (\d+) · (\d+) job leads", "$1 · ATS स्कोर $2 · $3 नौकरी लीड", "$1 · درجة ATS $2 · $3 فرص عمل"),
     (r"Your daily run for (.+) finished (.+) with (\d+) job leads\.", "$1 के लिए आपका रोज़ का रन $2 को $3 नौकरी लीड के साथ पूरा हुआ।", "انتهى تشغيلك اليومي لـ $1 في $2 مع $3 فرص عمل."),
     (r"Your daily run finished (.+) with (\d+) job leads\.", "आपका रोज़ का रन $1 को $2 नौकरी लीड के साथ पूरा हुआ।", "انتهى تشغيلك اليومي في $1 مع $2 فرص عمل."),

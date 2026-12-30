@@ -15,6 +15,11 @@ os.environ.setdefault("JOB_AGENT_OUTBOX_SENDER", "off")
 os.environ.setdefault("JOB_AGENT_RETENTION", "off")
 os.environ.setdefault("JOB_AGENT_METRICS_FORMAT", "json")
 os.environ.setdefault("JOB_AGENT_METRICS_LOG", "off")
+# The portal starts locked to Kairoz in production; the general suite signs in many
+# test emails, so it runs open and without the details form. tests/test_access.py
+# switches both back on and tests them.
+os.environ.setdefault("JOB_AGENT_ACCESS_DEFAULT", "open")
+os.environ.setdefault("JOB_AGENT_REQUIRE_DETAILS", "off")
 
 import pytest
 

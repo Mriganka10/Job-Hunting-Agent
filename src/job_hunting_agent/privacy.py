@@ -22,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from . import ai_store, prep_db, db, institution_db, ops_db, proctor
+from . import access, ai_store, prep_db, db, institution_db, ops_db, proctor
 from .metrics import emit
 
 logger = logging.getLogger(__name__)
@@ -87,6 +87,8 @@ def export_user_data(user_email: str) -> dict[str, Any]:
         "ai_consent": ops_db.ai_consent_status(email),
         "institutions": [{key: item.get(key) for key in ("name", "status", "batch", "course", "specialisation", "invited_at", "joined_at")}
                          for item in institution_db.memberships(email)],
+        "your_details": access.details_for(email),
+        "access_request": access.latest_request(email),
     }
 
 

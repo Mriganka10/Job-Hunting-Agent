@@ -361,9 +361,12 @@ def init_db() -> None:
         _ensure_column(conn, "mock_interview_records", "job_title", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "mock_interview_records", "company", "TEXT NOT NULL DEFAULT ''")
     # Guardrail, approval, metrics and privacy tables (additive only).
+    from .access import init_access_db
     from .ops_db import init_ops_db
 
     init_ops_db()
+    # Sign-in access (Kairoz only / open), approvals, access requests and user details.
+    init_access_db()
 
 
 def create_mock_interview_session(

@@ -97,7 +97,9 @@ from fastapi.responses import JSONResponse
 
 app = FastAPI(title="Job Hunting Agent")
 SCHEDULE_TIMEZONE = "Asia/Kolkata"
+# Admins: every @kairozcorporation.com email (JOB_AGENT_ADMIN_DOMAINS) plus JOB_AGENT_ADMIN_EMAILS (see access.py).
 ADMIN_EMAILS = {item.strip().lower() for item in os.getenv("JOB_AGENT_ADMIN_EMAILS", "").split(",") if item.strip()}
+from . import access  # noqa: E402
 REQUIRE_CONSENT = os.getenv("JOB_AGENT_REQUIRE_CONSENT", "true").strip().lower() not in {"false", "0", "off", "no"}
 
 
@@ -130,6 +132,15 @@ def _approval_error(_: Request, exc: approvals.ApprovalError) -> JSONResponse:
 ACCOUNT_HEADER = "x-jha-account"
 
 
+# Pages and calls allowed before the details form is filled in.
+_DETAILS_OPEN_PREFIXES = ("/welcome", "/api/details", "/api/auth/", "/api/access/", "/request-access", "/privacy",
+                          "/api/account/", "/static/", "/health", "/login", "/register", "/favicon")
+
+
+def _details_gate_open(path: str) -> bool:
+    return path.startswith(_DETAILS_OPEN_PREFIXES)
+
+
 @app.middleware("http")
 async def _observe_requests(request: Request, call_next):
     started = time.monotonic()
@@ -145,8 +156,14 @@ async def _observe_requests(request: Request, call_next):
                 {"detail": "This browser is now signed in to a different account. The page will reload."},
                 status_code=409, headers={"X-JHA-Account-Changed": "1", "Cache-Control": "no-store"},
             )
+    signed_in_user = current_user_email(session) if session else None
+    if signed_in_user and access.needs_details(signed_in_user) and not _details_gate_open(request.url.path):
+        # Everyone except Kairoz staff fills in their details once before using the tool.
+        if request.method == "GET" and not request.url.path.startswith("/api/"):
+            return RedirectResponse("/welcome", status_code=303)
+        return JSONResponse({"detail": "Fill in your details first.", "details": "required"}, status_code=428)
     # AI calls made while serving this request belong to this user (spend caps and AI consent).
-    ai_user = llm_client.CURRENT_USER.set(current_user_email(session) or "" if session else "")
+    ai_user = llm_client.CURRENT_USER.set(signed_in_user or "")
     try:
         response = await call_next(request)
         status = response.status_code
@@ -192,7 +209,7 @@ def _client_ip(request: Request | None) -> str:
 
 def require_admin(session_cookie: str | None) -> str:
     user_email = require_user(session_cookie)
-    if user_email not in ADMIN_EMAILS:
+    if not access.is_admin(user_email):
         raise HTTPException(status_code=403, detail="Admin access required.")
     return user_email
 
@@ -464,6 +481,9 @@ def current_user_email(session_cookie: str | None) -> str | None:
     if issued_at + SESSION_MAX_AGE_SECONDS < int(time.time()):
         return None
     email = payload.get("email") if isinstance(payload, dict) else None
+    if email and not access.may_sign_in(str(email)):
+        # Access was removed (or the portal was switched back to Kairoz only): signed out.
+        return None
     return normalize_email(email) if email else None
 
 
@@ -659,6 +679,188 @@ def login_page(job_agent_session: str | None = Cookie(default=None, alias=SESSIO
     return _localized(_login_page(), jha_lang)
 
 
+# ------------------------------------------------------------ access requests and the details form
+@app.get("/request-access", response_class=HTMLResponse)
+def request_access_page(jha_lang: str | None = Cookie(default=None)) -> HTMLResponse:
+    return _localized(_request_access_page(), jha_lang)
+
+
+@app.post("/api/access/request")
+def create_access_request(request: Request, background_tasks: BackgroundTasks, payload: Annotated[dict, Body()]) -> dict:
+    """Someone without access asks for it (no sign-in needed: they cannot sign in yet)."""
+    normalized = _validated_email(str(payload.get("email") or ""))
+    enforce_limit("register_ip", _client_ip(request))
+    if access.may_sign_in(normalized):
+        return {"status": "allowed", "message": "This email can already sign in. Go back to sign in and request your code."}
+    try:
+        item = access.create_request(normalized, name=str(payload.get("name") or ""), role=str(payload.get("role") or ""),
+                                     mobile=str(payload.get("mobile") or ""), organisation=str(payload.get("organisation") or ""),
+                                     message=str(payload.get("message") or ""))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    ops_db.audit(normalized, "access_requested", detail={"role": item.get("role"), "organisation": item.get("organisation")})
+    if not item.get("updated"):
+        background_tasks.add_task(_notify_kairoz, "Job Hunting Agent: new access request",
+                                  f"{item.get('name')} ({normalized}, {item.get('organisation')}) asked for access.\n"
+                                  "Approve or reject it on the Access page in the admin area.")
+    return {"status": "requested", "message": "Request sent. Kairoz will email you when it is approved."}
+
+
+@app.get("/welcome", response_class=HTMLResponse)
+def welcome_page(job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE), jha_lang: str | None = Cookie(default=None)) -> HTMLResponse:
+    user_email = current_user_email(job_agent_session)
+    if not user_email:
+        return RedirectResponse("/login", status_code=303)
+    if access.is_staff(user_email):
+        return RedirectResponse("/", status_code=303)
+    return _localized(_welcome_page(user_email), jha_lang)
+
+
+@app.get("/api/details")
+def get_details(job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    user_email = require_user(job_agent_session)
+    saved = access.details_for(user_email)
+    keep = access.DETAIL_COLUMNS
+    return {"details": {key: saved.get(key) or "" for key in keep} if saved else None,
+            "required": access.needs_details(user_email)}
+
+
+@app.post("/api/details")
+def save_details(payload: Annotated[dict, Body()], job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    user_email = require_user(job_agent_session)
+    first_time = access.details_for(user_email) is None
+    try:
+        details = access.clean_details(str(payload.get("role") or ""), payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    access.save_details(user_email, details)
+    if not account_name(user_email):
+        set_account_name(user_email, details["name"])  # also the name used in greetings
+    ops_db.audit(user_email, "details_saved" if first_time else "details_updated", detail={"role": details["role"]})
+    return {"status": "saved", "next": "/#run" if first_time else "/privacy"}
+
+
+# ------------------------------------------------------------ admin: Access and People
+@app.get("/admin/access", response_class=HTMLResponse)
+def admin_access_page(job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE), jha_lang: str | None = Cookie(default=None)) -> HTMLResponse:
+    user_email = current_user_email(job_agent_session)
+    if not user_email:
+        return RedirectResponse("/login", status_code=303)
+    if not access.is_admin(user_email):
+        raise HTTPException(status_code=403, detail="Admin access required.")
+    from .access_pages import access_page
+
+    return _localized(access_page(user_email), jha_lang)
+
+
+@app.get("/api/admin/access")
+def admin_access(requests: str = "pending", job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    require_admin(job_agent_session)
+    return {"mode": access.mode_details(), "requests": access.requests("all" if requests == "all" else "pending"),
+            "grants": access.grants(), "admin_domains": sorted(access.admin_domains()),
+            "admin_emails": sorted(access._csv("JOB_AGENT_ADMIN_EMAILS")), "trusted_emails": sorted(access._csv("JOB_AGENT_TRUSTED_EMAILS"))}
+
+
+@app.post("/api/admin/access/mode")
+def admin_access_mode(payload: Annotated[dict, Body()], job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    """The one switch: Kairoz only <-> open to everyone."""
+    user_email = require_admin(job_agent_session)
+    try:
+        mode = access.set_access_mode(str(payload.get("mode") or ""), user_email)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    ops_db.audit(user_email, "access_mode_changed", detail={"mode": mode})
+    metrics.emit("access_mode_changed", user_email=user_email, mode=mode)
+    return access.mode_details()
+
+
+@app.post("/api/admin/access/grants")
+def admin_add_grant(payload: Annotated[dict, Body()], job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    user_email = require_admin(job_agent_session)
+    kind = str(payload.get("kind") or "")
+    try:
+        value = _validated_email(str(payload.get("value") or "")) if kind == "email" else str(payload.get("value") or "")
+        item = access.grant(kind, value, user_email, note=str(payload.get("note") or ""))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    ops_db.audit(user_email, "access_granted", detail={"kind": kind, "value": item.get("value")})
+    return item
+
+
+@app.delete("/api/admin/access/grants/{grant_id}")
+def admin_remove_grant(grant_id: int, job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    user_email = require_admin(job_agent_session)
+    item = access.revoke(grant_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Not found.")
+    ops_db.audit(user_email, "access_removed", detail={"kind": item.get("kind"), "value": item.get("value")})
+    return {"status": "removed"}
+
+
+@app.post("/api/admin/access/requests/{request_id}/{decision}")
+def admin_decide_access(request_id: int, decision: str, background_tasks: BackgroundTasks,
+                        job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    user_email = require_admin(job_agent_session)
+    if decision not in {"approve", "reject"}:
+        raise HTTPException(status_code=404, detail="Not found.")
+    item = access.decide_request(request_id, approve=decision == "approve", by=user_email)
+    if not item:
+        raise HTTPException(status_code=404, detail="This request was already decided.")
+    ops_db.audit(item["user_email"], f"access_request_{item['status']}", actor=user_email)
+    emailed = _email_configured()
+    if decision == "approve":
+        body = ("Your access to Job Hunting Agent by Kairoz Corporation is approved.\n\n"
+                "Sign in with this email; we will send you a 6-digit code. The first time, you fill in a few details about you.")
+        background_tasks.add_task(_send_notice_email, item["user_email"], "Your Job Hunting Agent access is approved", body)
+    else:
+        body = "Thank you for your interest in Job Hunting Agent. We cannot give you access at the moment."
+        background_tasks.add_task(_send_notice_email, item["user_email"], "Your Job Hunting Agent access request", body)
+    return {"status": item["status"], "emailed": emailed}
+
+
+@app.get("/admin/people", response_class=HTMLResponse)
+def admin_people_page(job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE), jha_lang: str | None = Cookie(default=None)) -> HTMLResponse:
+    user_email = current_user_email(job_agent_session)
+    if not user_email:
+        return RedirectResponse("/login", status_code=303)
+    if not access.is_admin(user_email):
+        raise HTTPException(status_code=403, detail="Admin access required.")
+    from .access_pages import people_page
+
+    return _localized(people_page(user_email), jha_lang)
+
+
+def _people(role: str, q: str) -> list[dict]:
+    rows = access.people("" if role in {"", "missing"} else role, q[:80])
+    return [row for row in rows if not row["details_filled"] and row["role"] != "staff"] if role == "missing" else rows
+
+
+@app.get("/api/admin/people")
+def admin_people(role: str = "", q: str = "", job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    user_email = require_admin(job_agent_session)
+    rows = _people(role, q)
+    ops_db.audit(user_email, "people_viewed", detail={"rows": len(rows)})
+    return {"people": rows}
+
+
+@app.get("/api/admin/people.xlsx")
+def admin_people_xlsx(role: str = "", q: str = "", job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> Response:
+    from .xlsx_writer import workbook
+
+    user_email = require_admin(job_agent_session)
+    rows = _people(role, q)
+    head = ["Name", "Email", "Role", "Mobile", "Course", "Batch", "Specialisation", "CGPA", "Speciality / subject",
+            "Department", "Experience (years)", "Institution", "Access", "Joined", "Last sign-in"]
+    keys = ["name", "email", "role", "mobile", "course", "batch", "specialisation", "cgpa", "subject", "department",
+            "experience_years", "institution", "access", "created_at", "last_login_at"]
+    roles = {"student": "Student", "teacher": "Teacher", "placement": "Placement staff", "staff": "Kairoz staff", "": "Not filled"}
+    cells = lambda row: [roles.get(row.get(key, ""), row.get(key, "")) if key == "role" else row.get(key, "") for key in keys]
+    content = workbook([("People", [head, *[cells(row) for row in rows]])])
+    ops_db.audit(user_email, "people_exported", detail={"rows": len(rows)})
+    return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": 'attachment; filename="job-hunting-agent-people.xlsx"', "Cache-Control": "no-store"})
+
+
 @app.get("/register", response_class=HTMLResponse)
 def register_page(job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE), jha_lang: str | None = Cookie(default=None)) -> HTMLResponse:
     if current_user_email(job_agent_session):
@@ -666,10 +868,21 @@ def register_page(job_agent_session: str | None = Cookie(default=None, alias=SES
     return _localized(_register_page(), jha_lang)
 
 
+ACCESS_REQUIRED = "Job Hunting Agent is open by approval for now. Request access and we will email you when it is approved."
+
+
+def _access_required(email: str) -> JSONResponse:
+    """The answer for an email that may not sign in yet: no code is created or sent."""
+    metrics.emit("login_blocked_access", user_email=email)
+    return JSONResponse({"detail": ACCESS_REQUIRED, "access": "request", "email": email}, status_code=403)
+
+
 @app.post("/api/auth/request-otp")
-def request_otp(request: Request, email: Annotated[str, Form()] = "") -> dict:
+def request_otp(request: Request, email: Annotated[str, Form()] = ""):
     normalized = _validated_email(email)
     enforce_limit("otp_request_ip", _client_ip(request))
+    if not access.may_sign_in(normalized):
+        return _access_required(normalized)
     enforce_limit("otp_request_email", normalized)
     if EMAIL_PROVIDER == "ses" and not DEV_RETURN_OTP:
         if not _ses_sender_configured():
@@ -698,9 +911,11 @@ def request_otp(request: Request, email: Annotated[str, Form()] = "") -> dict:
 
 
 @app.post("/api/auth/register-email")
-def register_email(request: Request, email: Annotated[str, Form()] = "", name: Annotated[str, Form()] = "") -> dict:
+def register_email(request: Request, email: Annotated[str, Form()] = "", name: Annotated[str, Form()] = ""):
     normalized = _validated_email(email)
     enforce_limit("register_ip", _client_ip(request))
+    if not access.may_sign_in(normalized):
+        return _access_required(normalized)
     if name.strip():
         try:
             set_account_name(normalized, name)
@@ -720,9 +935,11 @@ def register_email(request: Request, email: Annotated[str, Form()] = "", name: A
 
 
 @app.post("/api/auth/verify")
-def verify_otp(request: Request, email: Annotated[str, Form()] = "", otp: Annotated[str, Form()] = "") -> HTMLResponse:
+def verify_otp(request: Request, email: Annotated[str, Form()] = "", otp: Annotated[str, Form()] = ""):
     normalized = _validated_email(email)
     enforce_limit("otp_verify_ip", _client_ip(request))
+    if not access.may_sign_in(normalized):
+        return _access_required(normalized)
     outcome = ops_db.verify_otp(normalized, _hash_otp(normalized, otp.strip()), compare=hmac.compare_digest)
     if outcome != "ok":
         metrics.emit("otp_locked" if outcome == "locked" else "login_failed", user_email=normalized, outcome=outcome)
@@ -731,7 +948,10 @@ def verify_otp(request: Request, email: Annotated[str, Form()] = "", otp: Annota
         raise HTTPException(status_code=400, detail="Invalid or expired OTP.")
     metrics.emit("login_ok", user_email=normalized)
     next_page = request.cookies.get("jha_next", "")
-    response = RedirectResponse(next_page if next_page in NEXT_PAGES else "/", status_code=303)
+    target = next_page if next_page in NEXT_PAGES else "/"
+    if access.needs_details(normalized):
+        target = "/welcome"
+    response = RedirectResponse(target, status_code=303)
     if next_page:
         response.delete_cookie("jha_next")
     response.set_cookie(
@@ -1485,7 +1705,7 @@ def admin_metrics_page(job_agent_session: str | None = Cookie(default=None, alia
     user_email = current_user_email(job_agent_session)
     if not user_email:
         return RedirectResponse("/login", status_code=303)
-    if user_email not in ADMIN_EMAILS:
+    if not access.is_admin(user_email):
         raise HTTPException(status_code=403, detail="Admin access required.")
     from .pages import admin_metrics_page as render
 
@@ -1803,7 +2023,7 @@ def history_page(job_agent_session: str | None = Cookie(default=None, alias=SESS
         return RedirectResponse("/login", status_code=303)
     from .pages import history_page as render
 
-    return _localized(render(user_email, is_admin=user_email in ADMIN_EMAILS), jha_lang)
+    return _localized(render(user_email, is_admin=access.is_admin(user_email)), jha_lang)
 
 
 @app.get("/progress", response_class=HTMLResponse)
@@ -1813,7 +2033,7 @@ def progress_page(job_agent_session: str | None = Cookie(default=None, alias=SES
         return RedirectResponse("/login", status_code=303)
     from .pages import progress_page as render
 
-    return _localized(render(user_email, is_admin=user_email in ADMIN_EMAILS), jha_lang)
+    return _localized(render(user_email, is_admin=access.is_admin(user_email)), jha_lang)
 
 
 # ------------------------------------------------------------ placement teams (institutions)
@@ -2022,7 +2242,7 @@ def admin_institutions_page(job_agent_session: str | None = Cookie(default=None,
     user_email = current_user_email(job_agent_session)
     if not user_email:
         return RedirectResponse("/login", status_code=303)
-    if user_email not in ADMIN_EMAILS:
+    if not access.is_admin(user_email):
         raise HTTPException(status_code=403, detail="Admin access required.")
     from .institution_pages import admin_institutions_page as render
 
@@ -2046,7 +2266,7 @@ def institution_request_page(job_agent_session: str | None = Cookie(default=None
         response = RedirectResponse("/login", status_code=303)
         response.set_cookie(NEXT_COOKIE, "/institutions/request", max_age=30 * 60, httponly=True, secure=COOKIE_SECURE, samesite="lax")
         return response
-    return _localized(request_page(user_email, STUDENT_RANGES, is_admin=user_email in ADMIN_EMAILS), jha_lang)
+    return _localized(request_page(user_email, STUDENT_RANGES, is_admin=access.is_admin(user_email)), jha_lang)
 
 
 @app.get("/api/institution-requests/mine")
@@ -2072,7 +2292,8 @@ def _request_view(item: dict, *, admin: bool) -> dict:
 
 
 def _notify_kairoz(subject: str, body: str) -> None:
-    for email in sorted(ADMIN_EMAILS):
+    # Explicit admin emails (and JOB_AGENT_ACCESS_NOTIFY_EMAILS); domain admins are not a list we can email.
+    for email in sorted(access._csv("JOB_AGENT_ADMIN_EMAILS") | access._csv("JOB_AGENT_ACCESS_NOTIFY_EMAILS")):
         _send_notice_email(email, subject, body)
 
 
@@ -2095,7 +2316,7 @@ def create_institution_request(request: Request, background_tasks: BackgroundTas
     if len(details["contact_name"]) < 2:
         raise HTTPException(status_code=400, detail="Enter your name.")
     if details["phone"] and not re.fullmatch(r"\+?[0-9][0-9 \-]{6,18}", details["phone"]):
-        raise HTTPException(status_code=400, detail="Enter a phone number like +91 98300 12345.")
+        raise HTTPException(status_code=400, detail="Enter a phone number: +91 and the 10-digit number.")
     if details["website"] and not re.fullmatch(r"(https?://)?[A-Za-z0-9.-]+\.[A-Za-z]{2,}(/\S*)?", details["website"]):
         raise HTTPException(status_code=400, detail="Enter the website like www.college.edu.in.")
     if details["students"] and details["students"] not in STUDENT_RANGES:
@@ -2201,7 +2422,7 @@ def institution_page(job_agent_session: str | None = Cookie(default=None, alias=
     managed = institution_db.admin_institutions(user_email)
     if not managed:
         raise HTTPException(status_code=403, detail="Only placement teams can open this page.")
-    return _localized(render(user_email, managed, is_admin=user_email in ADMIN_EMAILS), jha_lang)
+    return _localized(render(user_email, managed, is_admin=access.is_admin(user_email)), jha_lang)
 
 
 @app.get("/api/institutions/{institution_id}/students")
@@ -2905,7 +3126,7 @@ def privacy_page(job_agent_session: str | None = Cookie(default=None, alias=SESS
     from .pages import privacy_page as render
 
     user_email = current_user_email(job_agent_session) or ""
-    return _localized(render(user_email, privacy.PURPOSE, privacy.retention_days(), privacy.CONSENT_VERSION, is_admin=user_email in ADMIN_EMAILS), jha_lang)
+    return _localized(render(user_email, privacy.PURPOSE, privacy.retention_days(), privacy.CONSENT_VERSION, is_admin=access.is_admin(user_email)), jha_lang)
 
 
 @app.post("/api/run")
@@ -4642,7 +4863,7 @@ def _login_page() -> str:
         <h2>Sign in</h2>
         <p class="muted">We'll email you a 6-digit code.</p>
         <form id="request-form" novalidate>
-          <label class="field" for="email"><span class="field-label">Email <span class="req" aria-hidden="true">*</span></span><input id="email" name="email" type="email" autocomplete="email" maxlength="254" placeholder="name@example.com" pattern="^[^\s@]+@[^\s@]+\.[^\s@]{2,}$" required autofocus></label>
+          <label class="field" for="email"><span class="field-label">Email <span class="req" aria-hidden="true">*</span></span><input id="email" name="email" type="email" autocomplete="email" maxlength="254" pattern="^[^\s@]+@[^\s@]+\.[^\s@]{2,}$" required autofocus></label>
           <button class="btn btn-primary" id="send-otp" type="submit">Send code</button>
         </form>
         <form id="verify-form" class="hidden" method="post" action="/api/auth/verify">
@@ -4652,8 +4873,10 @@ def _login_page() -> str:
           <button class="btn btn-quiet" id="change-email" type="button">Use a different email</button>
         </form>
         <p id="status" class="auth-status" role="status" aria-live="polite"></p>
+        <a class="btn btn-primary hidden" id="request-access" href="/request-access">Request access</a>
         <hr class="divider" style="margin:4px 0">
         <a href="/register">New here? Create an account</a>
+        <a class="faint" href="/request-access">No access yet? Request access</a>
         <a class="faint" href="/institutions/request">Placement team? Request an account</a>
         <a class="faint" href="/privacy">Privacy notice</a>
 """
@@ -4686,7 +4909,15 @@ def _login_page() -> str:
       try {
         const response = await fetch('/api/auth/request-otp', { method: 'POST', body: new FormData(requestForm) });
         const payload = await UI.payloadOf(response);
-        if (!response.ok) { setStatus(payload.detail || 'Unable to send OTP.', 'bad'); return; }
+        const accessLink = document.getElementById('request-access');
+        accessLink.classList.add('hidden');
+        if (!response.ok) {
+          setStatus(payload.detail || 'Unable to send OTP.', 'bad');
+          if (payload.access === 'request') {
+            accessLink.classList.remove('hidden');
+          }
+          return;
+        }
         verifyEmail.value = payload.email;
         showStep(true);
         setStatus(payload.dev_otp ? `OTP generated for local testing: ${payload.dev_otp}` : `OTP sent to ${payload.email}. It expires in a few minutes.`, 'good');
@@ -4708,11 +4939,12 @@ def _register_page() -> str:
     card = r"""
         <h2>Create your account</h2>
         <form id="register-form" novalidate>
-          <label class="field" for="full-name"><span class="field-label">Full name <span class="req" aria-hidden="true">*</span></span><input id="full-name" name="name" type="text" autocomplete="name" maxlength="80" placeholder="Your name" required autofocus></label>
-          <label class="field" for="email"><span class="field-label">Email <span class="req" aria-hidden="true">*</span></span><input id="email" name="email" type="email" autocomplete="email" maxlength="254" placeholder="name@example.com" pattern="^[^\s@]+@[^\s@]+\.[^\s@]{2,}$" required></label>
+          <label class="field" for="full-name"><span class="field-label">Full name <span class="req" aria-hidden="true">*</span></span><input id="full-name" name="name" type="text" autocomplete="name" maxlength="80" required autofocus></label>
+          <label class="field" for="email"><span class="field-label">Email <span class="req" aria-hidden="true">*</span></span><input id="email" name="email" type="email" autocomplete="email" maxlength="254" pattern="^[^\s@]+@[^\s@]+\.[^\s@]{2,}$" required></label>
           <button class="btn btn-primary" id="register-submit" type="submit">Send verification link</button>
         </form>
         <p id="status" class="auth-status" role="status" aria-live="polite"></p>
+        <a class="btn btn-primary hidden" id="request-access" href="/request-access">Request access</a>
         <a class="btn btn-quiet" href="/login">Back to sign in</a>
 """
     script = r"""
@@ -4739,7 +4971,14 @@ def _register_page() -> str:
       try {
         const response = await fetch('/api/auth/register-email', { method: 'POST', body: new FormData(form) });
         const payload = await UI.payloadOf(response);
-        if (!response.ok) { setStatus(payload.detail || 'Unable to request verification right now.', 'bad'); return; }
+        if (!response.ok) {
+          setStatus(payload.detail || 'Unable to request verification right now.', 'bad');
+          if (payload.access === 'request') {
+            const link = document.getElementById('request-access');
+            link.classList.remove('hidden');
+          }
+          return;
+        }
         setStatus(payload.message || 'Verification link sent. Check your inbox.', 'good');
       } catch (_) {
         setStatus('Unable to reach the server. Please try again.', 'bad');
@@ -4753,6 +4992,152 @@ def _register_page() -> str:
         "Confirm your email once. After that, you sign in with a code.",
         card, script,
     )
+
+
+_ROLE_PICKER = """
+          <fieldset class="field role-pick"><legend class="field-label">I am a <span class="req" aria-hidden="true">*</span></legend>
+            <label class="check"><input type="radio" name="role" value="student" required> <span>Student</span></label>
+            <label class="check"><input type="radio" name="role" value="teacher"> <span>Teacher</span></label>
+            <label class="check"><input type="radio" name="role" value="placement"> <span>Placement staff</span></label>
+          </fieldset>"""
+_FORM_STYLE = """<style>
+  .ux .role-pick { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px 20px; }
+  .ux .role-pick legend { width: 100%; margin-bottom: 6px; }
+  .ux .role-pick .check, .ux .auth-card .check { display: flex; gap: 8px; align-items: center; }
+  .ux .auth-card form { display: grid; gap: 14px; }
+  .ux .details-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
+  .ux [data-for][hidden] { display: none; }
+</style>"""
+
+
+# Shows the fields for the chosen role: data-for lists the roles, space separated.
+_ROLE_GROUPS_JS = r"""
+    function showRole() {
+      const role = (form.querySelector('input[name=role]:checked') || {}).value || '';
+      form.querySelectorAll('[data-for]').forEach((group) => {
+        const on = group.dataset.for.split(' ').includes(role);
+        group.hidden = !on;
+        group.querySelectorAll('input, textarea').forEach((input) => { input.disabled = !on; });
+      });
+    }
+    form.addEventListener('change', (event) => { if (event.target.name === 'role') showRole(); });
+"""
+
+
+def _req(label: str) -> str:
+    return f'<span class="field-label">{label} <span class="req" aria-hidden="true">*</span></span>'
+
+
+def _request_access_page() -> str:
+    card = r"""
+        <h2>Request access</h2>
+        <p class="muted">Job Hunting Agent is open by approval for now. Kairoz checks every request; you get an email when it is decided.</p>
+        <form id="access-form" novalidate>
+          <label class="field" for="email">""" + _req("Email") + r"""<input id="email" name="email" type="email" autocomplete="email" maxlength="254" required></label>
+          <label class="field" for="name">""" + _req("Full name") + r"""<input id="name" name="name" autocomplete="name" maxlength="80" required></label>
+          """ + _ROLE_PICKER + r"""
+          <label class="field" for="mobile" data-for="student teacher" hidden>""" + _req("Mobile number") + r"""<input id="mobile" name="mobile" type="tel" autocomplete="tel" maxlength="20" required></label>
+          <label class="field" for="organisation" data-for="student teacher" hidden>""" + _req("College or organisation") + r"""<input id="organisation" name="organisation" maxlength="120" required></label>
+          <label class="field" for="institution" data-for="placement" hidden>""" + _req("Institution name") + r"""<input id="institution" name="organisation" maxlength="120" required></label>
+          <label class="field" for="message"><span class="field-label">Message</span> <span class="field-hint">Optional</span><textarea id="message" name="message" rows="3" maxlength="500"></textarea></label>
+          <button class="btn btn-primary" id="access-submit" type="submit">Send request</button>
+        </form>
+        <p id="status" class="auth-status" role="status" aria-live="polite"></p>
+        <a class="btn btn-quiet" href="/login">Back to sign in</a>
+""" + _FORM_STYLE
+    script = r"""
+    const form = document.getElementById('access-form');
+    const emailInput = document.getElementById('email');
+    const status = document.getElementById('status');
+""" + _EMAIL_CHECK_JS + r"""
+""" + _ROLE_GROUPS_JS + r"""
+    showRole();
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!validateEmailField(emailInput)) { setStatus('Enter a valid email address.', 'bad'); return; }
+      const data = Object.fromEntries(new FormData(form).entries());
+      if (!data.role) { setStatus('Choose student, teacher or placement staff.', 'bad'); return; }
+      const button = document.getElementById('access-submit');
+      button.disabled = true;
+      setStatus('Sending your request…');
+      try {
+        const response = await fetch('/api/access/request', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+        const payload = await UI.payloadOf(response);
+        if (!response.ok) { setStatus(payload.detail || 'Your request could not be sent.', 'bad'); return; }
+        form.classList.add('hidden');
+        setStatus(payload.message, 'good');
+      } catch (_) {
+        setStatus('Unable to reach the server. Please try again.', 'bad');
+      } finally {
+        button.disabled = false;
+      }
+    });
+"""
+    return _auth_page("Request access", "Find jobs that fit your resume.",
+                      "Access is by approval for now. Tell us who you are and Kairoz will get back to you.", card, script)
+
+
+def _welcome_page(user_email: str) -> str:
+    field = lambda key, label, extra="": (f'<label class="field" for="d-{key}">{_req(label)}'
+                                          f'<input id="d-{key}" name="{key}" maxlength="120" required {extra}></label>')
+    card = (r"""
+        <h2>Your details</h2>
+        <p class="muted">Fill these in once to start using Job Hunting Agent. Only Kairoz admins see them; you can change them later on Privacy &amp; my data.</p>
+        <form id="details-form" novalidate>
+          <label class="field"><span class="field-label">Email</span><input value='""" + html_escape(user_email, quote=True) + r"""' disabled></label>
+          """ + _ROLE_PICKER + """
+          <div class="details-grid">""" + field("name", "Full name", 'autocomplete="name" maxlength="80"') + """</div>
+          <div class="details-grid" data-for="student teacher" hidden>""" + field("mobile", "Mobile number", 'type="tel" autocomplete="tel" maxlength="20"') + """</div>
+          <div class="details-grid" data-for="placement" hidden>""" + field("institution", "Institution name") + """</div>
+          <div class="details-grid" data-for="student" hidden>""" + field("course", "Course") + field("batch", "Batch", 'maxlength="40"')
+            + field("specialisation", "Specialisation")
+            + """<label class="field" for="d-cgpa"><span class="field-label">CGPA</span> <span class="field-hint">Optional, out of 10</span><input id="d-cgpa" name="cgpa" inputmode="decimal" maxlength="5"></label></div>
+          <div class="details-grid" data-for="teacher" hidden>""" + field("subject", "Speciality or subject") + field("department", "Department")
+            + field("experience_years", "Experience (years)", 'inputmode="decimal" maxlength="4"') + r"""</div>
+          <button class="btn btn-primary" id="details-submit" type="submit">Save and continue</button>
+        </form>
+        <p id="status" class="auth-status" role="status" aria-live="polite"></p>
+        <form method="post" action="/api/auth/logout"><button class="btn btn-quiet" type="submit">Sign out</button></form>
+""" + _FORM_STYLE)
+    script = r"""
+    const form = document.getElementById('details-form');
+    const status = document.getElementById('status');
+    function setStatus(text, kind) { status.textContent = text; status.className = `auth-status ${kind || ''}`; }
+""" + _ROLE_GROUPS_JS + r"""
+    (async () => {
+      try {
+        const data = await (await fetch('/api/details', { credentials: 'same-origin' })).json();
+        const values = data.details || {};
+        Object.entries(values).forEach(([key, value]) => {
+          if (key === 'role') { const radio = form.querySelector(`input[name=role][value="${value}"]`); if (radio) radio.checked = true; return; }
+          const input = form.querySelector(`[name="${key}"]`);
+          if (input && value) input.value = value;
+        });
+      } catch (_) { /* the form still works empty */ }
+      showRole();
+    })();
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const data = Object.fromEntries(new FormData(form).entries());
+      if (!data.role) { setStatus('Choose student, teacher or placement staff.', 'bad'); return; }
+      const button = document.getElementById('details-submit');
+      button.disabled = true;
+      setStatus('Saving…');
+      try {
+        const response = await fetch('/api/details', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+        const payload = await UI.payloadOf(response);
+        if (!response.ok) { setStatus(payload.detail || 'Your details could not be saved.', 'bad'); return; }
+        setStatus('Saved.', 'good');
+        window.location.href = payload.next || '/';
+      } catch (_) {
+        setStatus('Unable to reach the server. Please try again.', 'bad');
+      } finally {
+        button.disabled = false;
+      }
+    });
+"""
+    return _auth_page("Your details", "Find jobs that fit your resume.",
+                      "A few details about you, once. They help Kairoz support you and your college.", card, script)
 
 
 # The two practice studios keep their own layout; only their colours move to the Kairoz teal palette.
@@ -6622,5 +7007,5 @@ def _page(user_email: str, profile: dict) -> str:
     actions = '<a class="btn btn-sm btn-primary" href="#run">Run agent</a>'
     return app_shell(
         "Overview", user_email, body, active="", scripts=("/static/ui/profile_form.js", "/static/ui/dashboard.js", "/static/ui/jd.js", "/static/ui/membership.js", "/static/ui/ai_tools.js"),
-        is_admin=user_email in ADMIN_EMAILS, actions=actions,
+        is_admin=access.is_admin(user_email), actions=actions,
     )
