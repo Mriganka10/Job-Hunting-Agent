@@ -440,7 +440,40 @@ body.ux { margin: 0; min-height: 100vh; background: var(--ink); color: var(--tex
 .ux .auth-card h2 { font-size: 26px; font-weight: 600; }
 .ux .auth-card form { display: grid; gap: 12px; }
 .ux .auth-card .btn { width: 100%; min-height: 48px; }
-.ux .auth-card input:invalid:not(:placeholder-shown) { border-color: var(--bad); }
+/* Red only after the person has typed or tried to submit, not on an empty new form. */
+.ux .auth-card input:user-invalid { border-color: var(--bad); }
+/* Which sign-in this is: Student or teacher / Placement team. */
+.ux .auth-switch { display: grid; grid-template-columns: 1.3fr 1.1fr .8fr; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel-2); }
+.ux .auth-switch a { display: grid; place-items: center; min-height: 40px; padding: 6px 10px; border-radius: calc(var(--r-md) - 3px); color: var(--muted); font-weight: 600; font-size: 14px; text-align: center; text-decoration: none; }
+.ux .auth-switch a:hover { color: var(--text); }
+.ux .auth-switch a[aria-current="page"] { background: var(--panel); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
+.ux .auth-switch a:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.ux .auth-kind { display: inline-flex; align-items: center; gap: 8px; justify-self: start; padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; }
+/* The placement team sign-in has its own colour, so nobody mistakes it for the student sign-in. */
+.ux .auth.is-placement .auth-brand { background: #23345a; color: #e4e9f4; }
+.ux .auth.is-placement .auth-brand p, .ux .auth.is-placement .auth-points li { color: #c9d3e8; }
+.ux .auth.is-placement .auth-card { border-top: 4px solid #23345a; padding-top: 18px; }
+.ux .auth.is-placement .auth-kind { background: #e4e9f4; color: #23345a; }
+.ux .auth.is-placement .btn-primary { background: #23345a; border-color: #23345a; color: #fff; }
+.ux .auth.is-placement .btn-primary:hover { background: #1a2846; border-color: #1a2846; }
+.ux .auth.is-placement .auth-switch a[aria-current="page"] { color: #23345a; }
+.ux .auth.is-placement .step.on b { background: #23345a; border-color: #23345a; color: #fff; }
+/* The admin sign-in: warm graphite, unlike the green student and navy placement pages. */
+.ux .auth.is-admin .auth-brand { background: #34302b; color: #f0ebe3; }
+.ux .auth.is-admin .auth-brand p, .ux .auth.is-admin .auth-points li { color: #d6cfc4; }
+.ux .auth.is-admin .auth-card { border-top: 4px solid #34302b; padding-top: 18px; }
+.ux .auth.is-admin .auth-kind { background: #efe9df; color: #34302b; }
+.ux .auth.is-admin .btn-primary, .ux .auth.is-admin .step.on b { background: #34302b; border-color: #34302b; color: #fff; }
+.ux .auth.is-admin .btn-primary:hover { background: #24211d; border-color: #24211d; }
+.ux .auth.is-admin .auth-switch a[aria-current="page"] { color: #34302b; }
+[data-theme="dark"] .ux .auth.is-admin .auth-kind, [data-theme="dark"] .ux .auth.is-admin .auth-switch a[aria-current="page"] { background: #4a443c; color: #f0ebe3; }
+[data-theme="dark"] .ux .auth.is-admin .auth-card { border-top-color: #8a7f70; }
+[data-theme="dark"] .ux .auth.is-admin .btn-primary, [data-theme="dark"] .ux .auth.is-admin .step.on b { background: #5b544a; border-color: #5b544a; color: #fff; }
+[data-theme="dark"] .ux .auth.is-placement .auth-kind { background: #2c3e66; color: #e4e9f4; }
+[data-theme="dark"] .ux .auth.is-placement .auth-card { border-top-color: #5b74b0; }
+[data-theme="dark"] .ux .auth.is-placement .btn-primary, [data-theme="dark"] .ux .auth.is-placement .step.on b { background: #3d5591; border-color: #3d5591; color: #fff; }
+[data-theme="dark"] .ux .auth.is-placement .btn-primary:hover { background: #4a63a1; border-color: #4a63a1; }
+[data-theme="dark"] .ux .auth.is-placement .auth-switch a[aria-current="page"] { color: #e4e9f4; background: #2c3e66; }
 .ux .auth-status { min-height: 22px; font-size: 14px; }
 .ux .auth-status.good { color: var(--good); }
 .ux .auth-status.bad { color: var(--bad); }

@@ -679,6 +679,23 @@ def login_page(job_agent_session: str | None = Cookie(default=None, alias=SESSIO
     return _localized(_login_page(), jha_lang)
 
 
+@app.get("/admin/login", response_class=HTMLResponse)
+def admin_login_page(job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE), jha_lang: str | None = Cookie(default=None)) -> HTMLResponse:
+    """Kairoz admins' own sign-in: only admin emails get a code, and it opens the Access page afterwards."""
+    user_email = current_user_email(job_agent_session)
+    if user_email:
+        return RedirectResponse("/admin/access" if access.is_admin(user_email) else "/", status_code=303)
+    return _localized(_login_page(kind="admin"), jha_lang)
+
+
+@app.get("/institution/login", response_class=HTMLResponse)
+def placement_login_page(job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE), jha_lang: str | None = Cookie(default=None)) -> HTMLResponse:
+    """The placement team's own sign-in: same code by email, its own look, and it opens Placement team afterwards."""
+    if current_user_email(job_agent_session):
+        return RedirectResponse("/institution", status_code=303)
+    return _localized(_login_page(kind="placement"), jha_lang)
+
+
 # ------------------------------------------------------------ access requests and the details form
 @app.get("/request-access", response_class=HTMLResponse)
 def request_access_page(jha_lang: str | None = Cookie(default=None)) -> HTMLResponse:
@@ -737,6 +754,10 @@ def save_details(payload: Annotated[dict, Body()], job_agent_session: str | None
     if not account_name(user_email):
         set_account_name(user_email, details["name"])  # also the name used in greetings
     ops_db.audit(user_email, "details_saved" if first_time else "details_updated", detail={"role": details["role"]})
+    from . import institution_db
+
+    if first_time and institution_db.admin_institutions(user_email):
+        return {"status": "saved", "next": "/institution"}   # a placement team goes straight to its page
     return {"status": "saved", "next": "/#run" if first_time else "/privacy"}
 
 
@@ -745,7 +766,7 @@ def save_details(payload: Annotated[dict, Body()], job_agent_session: str | None
 def admin_access_page(job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE), jha_lang: str | None = Cookie(default=None)) -> HTMLResponse:
     user_email = current_user_email(job_agent_session)
     if not user_email:
-        return RedirectResponse("/login", status_code=303)
+        return RedirectResponse("/admin/login", status_code=303)
     if not access.is_admin(user_email):
         raise HTTPException(status_code=403, detail="Admin access required.")
     from .access_pages import access_page
@@ -754,10 +775,13 @@ def admin_access_page(job_agent_session: str | None = Cookie(default=None, alias
 
 
 @app.get("/api/admin/access")
-def admin_access(requests: str = "pending", job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+def admin_access(requests: str = "pending", q: str = "", job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
     require_admin(job_agent_session)
-    return {"mode": access.mode_details(), "requests": access.requests("all" if requests == "all" else "pending"),
-            "grants": access.grants(), "admin_domains": sorted(access.admin_domains()),
+    status = requests if requests in access.REQUEST_STATUSES else "pending"
+    return {"mode": access.mode_details(), "status": status, "requests": access.requests(status, q), "counts": access.request_counts(),
+            "grants": [item for item in access.grants() if item["kind"] != "block"],
+            "removed": [item for item in access.grants() if item["kind"] == "block"],
+            "existing_accounts": access.existing_accounts(), "admin_domains": sorted(access.admin_domains()),
             "admin_emails": sorted(access._csv("JOB_AGENT_ADMIN_EMAILS")), "trusted_emails": sorted(access._csv("JOB_AGENT_TRUSTED_EMAILS"))}
 
 
@@ -790,39 +814,105 @@ def admin_add_grant(payload: Annotated[dict, Body()], job_agent_session: str | N
 @app.delete("/api/admin/access/grants/{grant_id}")
 def admin_remove_grant(grant_id: int, job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
     user_email = require_admin(job_agent_session)
-    item = access.revoke(grant_id)
+    item = access.revoke(grant_id, by=user_email)
     if not item:
         raise HTTPException(status_code=404, detail="Not found.")
     ops_db.audit(user_email, "access_removed", detail={"kind": item.get("kind"), "value": item.get("value")})
     return {"status": "removed"}
 
 
+@app.post("/api/admin/access/remove")
+def admin_remove_access(payload: Annotated[dict, Body()], job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    """Take access away from one person, also someone who already has an account. Admins cannot be removed here."""
+    user_email = require_admin(job_agent_session)
+    email = _validated_email(str(payload.get("email") or ""))
+    if access.is_staff(email):
+        raise HTTPException(status_code=400, detail="Admins and always-allowed emails are set in the app settings, not here.")
+    note = " ".join(str(payload.get("note") or "").split())[:200]
+    access.block(email, user_email, note or "Removed by an admin")
+    ops_db.audit(email, "access_removed", actor=user_email, detail={"note": note})
+    return {"status": "removed"}
+
+
+@app.post("/api/admin/access/allow")
+def admin_allow_email(payload: Annotated[dict, Body()], job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    user_email = require_admin(job_agent_session)
+    email = _validated_email(str(payload.get("email") or ""))
+    if not access.allow_email(email):
+        raise HTTPException(status_code=404, detail="This person's access was not removed.")
+    ops_db.audit(email, "access_allowed_again", actor=user_email)
+    return {"status": "allowed"}
+
+
+@app.delete("/api/admin/access/removed/{block_id}")
+def admin_allow_again(block_id: int, job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    user_email = require_admin(job_agent_session)
+    item = access.allow_again(block_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Not found.")
+    ops_db.audit(item["value"], "access_allowed_again", actor=user_email)
+    return {"status": "allowed"}
+
+
 @app.post("/api/admin/access/requests/{request_id}/{decision}")
-def admin_decide_access(request_id: int, decision: str, background_tasks: BackgroundTasks,
+def admin_decide_access(request_id: int, decision: str, background_tasks: BackgroundTasks, payload: Annotated[dict | None, Body()] = None,
                         job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    """Approve or reject from any list (an admin can change their mind); every step goes into the request's history."""
     user_email = require_admin(job_agent_session)
     if decision not in {"approve", "reject"}:
         raise HTTPException(status_code=404, detail="Not found.")
-    item = access.decide_request(request_id, approve=decision == "approve", by=user_email)
+    note = " ".join(str((payload or {}).get("note") or "").split())[:300]
+    item = access.decide_request(request_id, approve=decision == "approve", by=user_email, note=note)
     if not item:
-        raise HTTPException(status_code=404, detail="This request was already decided.")
-    ops_db.audit(item["user_email"], f"access_request_{item['status']}", actor=user_email)
-    emailed = _email_configured()
+        raise HTTPException(status_code=409, detail="This request is already in that list. Refresh the page.")
+    ops_db.audit(item["user_email"], f"access_request_{item['status']}", actor=user_email,
+                 detail={"request_id": request_id, "from": item["previous_status"], "note": note})
+    emailed = False
     if decision == "approve":
+        emailed = _email_configured()
         body = ("Your access to Job Hunting Agent by Kairoz Corporation is approved.\n\n"
                 "Sign in with this email; we will send you a 6-digit code. The first time, you fill in a few details about you.")
         background_tasks.add_task(_send_notice_email, item["user_email"], "Your Job Hunting Agent access is approved", body)
-    else:
+    elif item["previous_status"] == "pending":
+        emailed = _email_configured()
         body = "Thank you for your interest in Job Hunting Agent. We cannot give you access at the moment."
         background_tasks.add_task(_send_notice_email, item["user_email"], "Your Job Hunting Agent access request", body)
-    return {"status": item["status"], "emailed": emailed}
+    return {"status": item["status"], "previous_status": item["previous_status"], "emailed": emailed, "counts": access.request_counts()}
+
+
+@app.get("/api/admin/access/requests/{request_id}/history")
+def admin_access_history(request_id: int, job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    require_admin(job_agent_session)
+    return {"history": access.request_history(request_id)}
+
+
+@app.get("/api/admin/access/requests.xlsx")
+def admin_access_requests_xlsx(status: str = "pending", q: str = "", job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> Response:
+    from datetime import datetime
+
+    from .xlsx_writer import workbook
+
+    user_email = require_admin(job_agent_session)
+    status = status if status in access.REQUEST_STATUSES else "pending"
+    stamp = lambda ts: datetime.fromtimestamp(float(ts)).strftime("%Y-%m-%d %H:%M") if ts else ""
+    roles = {"student": "Student", "teacher": "Teacher", "placement": "Placement staff"}
+    rows = access.requests(status, q, limit=5000)
+    head = ["Request", "Status", "Name", "Email", "Role", "Mobile", "College / institution", "Message", "Requested",
+            "Decided by", "Decided", "Reason"]
+    data = [[row["id"], row["status"].title(), row["name"], row["user_email"], roles.get(row["role"], row["role"]), row["mobile"],
+             row["organisation"], row["message"], stamp(row["created_at"]), row.get("decided_by") or "", stamp(row.get("decided_at")),
+             row.get("decision_note") or ""] for row in rows]
+    content = workbook([(status.title(), [head, *data])])
+    ops_db.audit(user_email, "access_requests_exported", detail={"status": status, "rows": len(rows)})
+    return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="access-requests-{status}.xlsx"', "Cache-Control": "no-store"})
 
 
 @app.get("/admin/people", response_class=HTMLResponse)
 def admin_people_page(job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE), jha_lang: str | None = Cookie(default=None)) -> HTMLResponse:
     user_email = current_user_email(job_agent_session)
     if not user_email:
-        return RedirectResponse("/login", status_code=303)
+        return RedirectResponse("/admin/login", status_code=303)
     if not access.is_admin(user_email):
         raise HTTPException(status_code=403, detail="Admin access required.")
     from .access_pages import people_page
@@ -878,9 +968,12 @@ def _access_required(email: str) -> JSONResponse:
 
 
 @app.post("/api/auth/request-otp")
-def request_otp(request: Request, email: Annotated[str, Form()] = ""):
+def request_otp(request: Request, email: Annotated[str, Form()] = "", kind: Annotated[str, Form()] = ""):
     normalized = _validated_email(email)
     enforce_limit("otp_request_ip", _client_ip(request))
+    if kind == "admin" and not access.is_admin(normalized):   # the admin sign-in sends codes to admins only
+        return JSONResponse({"detail": "This sign-in is only for Kairoz admins. Use Student or teacher to sign in.", "email": normalized},
+                            status_code=403)
     if not access.may_sign_in(normalized):
         return _access_required(normalized)
     enforce_limit("otp_request_email", normalized)
@@ -935,7 +1028,7 @@ def register_email(request: Request, email: Annotated[str, Form()] = "", name: A
 
 
 @app.post("/api/auth/verify")
-def verify_otp(request: Request, email: Annotated[str, Form()] = "", otp: Annotated[str, Form()] = ""):
+def verify_otp(request: Request, email: Annotated[str, Form()] = "", otp: Annotated[str, Form()] = "", next: Annotated[str, Form()] = ""):
     normalized = _validated_email(email)
     enforce_limit("otp_verify_ip", _client_ip(request))
     if not access.may_sign_in(normalized):
@@ -949,6 +1042,12 @@ def verify_otp(request: Request, email: Annotated[str, Form()] = "", otp: Annota
     metrics.emit("login_ok", user_email=normalized)
     next_page = request.cookies.get("jha_next", "")
     target = next_page if next_page in NEXT_PAGES else "/"
+    if next == "/admin/access":   # signed in from the admin sign-in
+        target = "/admin/access" if access.is_admin(normalized) else "/"
+    if next == "/institution":   # signed in from the placement team sign-in
+        from . import institution_db
+
+        target = "/institution" if institution_db.admin_institutions(normalized) else "/"
     if access.needs_details(normalized):
         target = "/welcome"
     response = RedirectResponse(target, status_code=303)
@@ -1704,7 +1803,7 @@ def admin_metrics(days: int = Query(default=7, ge=1, le=90), job_agent_session: 
 def admin_metrics_page(job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE), jha_lang: str | None = Cookie(default=None)) -> HTMLResponse:
     user_email = current_user_email(job_agent_session)
     if not user_email:
-        return RedirectResponse("/login", status_code=303)
+        return RedirectResponse("/admin/login", status_code=303)
     if not access.is_admin(user_email):
         raise HTTPException(status_code=403, detail="Admin access required.")
     from .pages import admin_metrics_page as render
@@ -2241,7 +2340,7 @@ def admin_remove_institution_admin(institution_id: int, payload: Annotated[dict,
 def admin_institutions_page(job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE), jha_lang: str | None = Cookie(default=None)) -> HTMLResponse:
     user_email = current_user_email(job_agent_session)
     if not user_email:
-        return RedirectResponse("/login", status_code=303)
+        return RedirectResponse("/admin/login", status_code=303)
     if not access.is_admin(user_email):
         raise HTTPException(status_code=403, detail="Admin access required.")
     from .institution_pages import admin_institutions_page as render
@@ -2381,7 +2480,7 @@ def admin_approve_institution_request(request_id: int, request: Request, backgro
     for email in [item["user_email"], *item.get("extra_admins", [])]:
         background_tasks.add_task(
             _send_notice_email, email, f"Your placement team account for {name} is ready",
-            f"Your placement team account for {name} was approved.\n\nSign in at {base} with {email} and open Placement team "
+            f"Your placement team account for {name} was approved.\n\nSign in at {base}/institution/login with {email} "
             "to invite your students." + (f"\n\nNote from Kairoz: {note}" if note else ""),
         )
     metrics.emit("institution_request_approved", user_email=user_email)
@@ -2418,7 +2517,7 @@ def institution_page(job_agent_session: str | None = Cookie(default=None, alias=
 
     user_email = current_user_email(job_agent_session)
     if not user_email:
-        return RedirectResponse("/login", status_code=303)
+        return RedirectResponse("/institution/login", status_code=303)
     managed = institution_db.admin_institutions(user_email)
     if not managed:
         raise HTTPException(status_code=403, detail="Only placement teams can open this page.")
@@ -4810,13 +4909,35 @@ _AUTH_BRAND = r"""
         <h1>__HEADLINE__</h1>
         <p>__LEDE__</p>
       </div>
-      <ul class="auth-points">
-        <li><span class="mark" aria-hidden="true">1</span><span><b>Resume score</b>The ATS score, and the fixes that raise it.</span></li>
-        <li><span class="mark" aria-hidden="true">2</span><span><b>Matched jobs</b>Openings from LinkedIn, Naukri and other boards that fit your skills and experience.</span></li>
-        <li><span class="mark" aria-hidden="true">3</span><span><b>Interview practice</b>Mock tests and interviews for the roles you apply to.</span></li>
-      </ul>
+      <ul class="auth-points">__POINTS__</ul>
     </section>
 """
+_STUDENT_POINTS = """
+        <li><span class="mark" aria-hidden="true">1</span><span><b>Resume score</b>The ATS score, and the fixes that raise it.</span></li>
+        <li><span class="mark" aria-hidden="true">2</span><span><b>Matched jobs</b>Openings from LinkedIn, Naukri and other boards that fit your skills and experience.</span></li>
+        <li><span class="mark" aria-hidden="true">3</span><span><b>Interview practice</b>Mock tests and interviews for the roles you apply to.</span></li>"""
+_PLACEMENT_POINTS = """
+        <li><span class="mark" aria-hidden="true">1</span><span><b>Invite students</b>Add your students by email, batch and course.</span></li>
+        <li><span class="mark" aria-hidden="true">2</span><span><b>Compare by batch</b>Resume scores, practice and readiness for each batch.</span></li>
+        <li><span class="mark" aria-hidden="true">3</span><span><b>Share a job description</b>Send an opening to a batch and see who is ready for it.</span></li>"""
+
+
+_ADMIN_POINTS = """
+        <li><span class="mark" aria-hidden="true">1</span><span><b>Access requests</b>Approve or reject people waiting to sign in.</span></li>
+        <li><span class="mark" aria-hidden="true">2</span><span><b>Who can sign in</b>Kairoz only, or open to everyone, with one button.</span></li>
+        <li><span class="mark" aria-hidden="true">3</span><span><b>People</b>The details everyone filled in, with an Excel download.</span></li>"""
+
+
+def _auth_switch(current: str) -> str:
+    """The two sign-ins side by side, with the current one marked, so people always know which one they are on."""
+    def link(href: str, key: str, label: str) -> str:
+        mark = ' aria-current="page"' if key == current else ""
+        return f'<a href="{href}"{mark}>{label}</a>'
+
+    return ('<nav class="auth-switch" aria-label="Choose how to sign in">'
+            + link("/login", "person", "Student or teacher") + link("/institution/login", "placement", "Placement team")
+            + link("/admin/login", "admin", "Admin") + "</nav>")
+
 
 _EMAIL_CHECK_JS = r"""
     function validEmail(value) {
@@ -4841,45 +4962,68 @@ _EMAIL_CHECK_JS = r"""
 """
 
 
-def _auth_page(title: str, headline: str, lede: str, card: str, script: str) -> str:
+def _auth_page(title: str, headline: str, lede: str, card: str, script: str, *, kind: str = "person") -> str:
     from .pages import ASSET_VERSION, head
 
     from .pages import BRAND_MARK, BRAND_NAME
 
     brand = (_AUTH_BRAND.replace("__HEADLINE__", headline).replace("__LEDE__", lede)
+             .replace("__POINTS__", {"placement": _PLACEMENT_POINTS, "admin": _ADMIN_POINTS}.get(kind, _STUDENT_POINTS))
              .replace("__BRAND_MARK__", BRAND_MARK).replace("__BRAND_NAME__", BRAND_NAME))
     from .pages import language_picker
 
     return (
         head(title) + "</head><body class=\"ux\">"
-        f'<main class="auth">{brand}<section class="auth-side"><div class="auth-lang">{language_picker()}</div><div class="auth-card">{card}</div></section></main>'
+        f'<main class="auth{ {"placement": " is-placement", "admin": " is-admin"}.get(kind, "") }">{brand}<section class="auth-side"><div class="auth-lang">{language_picker()}</div><div class="auth-card">{card}</div></section></main>'
         f'<script src="/static/ui/shell.js?v={ASSET_VERSION}"></script><script>{script}</script></body></html>'
     )
 
 
-def _login_page() -> str:
-    card = r"""
-        <div class="btn-row" style="gap:18px"><span class="step on" id="step-1"><b>1</b>Email</span><span class="step" id="step-2"><b>2</b>Code</span></div>
+def _login_page(kind: str = "person") -> str:
+    placement, admin = kind == "placement", kind == "admin"
+    if admin:
+        intro = r"""
+        <span class="auth-kind">Admin</span>
+        <h2>Admin sign in</h2>
+        <p class="muted">For Kairoz admins only. We'll email you a 6-digit code.</p>"""
+        links = r"""
+        <a class="faint" href="/privacy">Privacy notice</a>"""
+    elif placement:
+        intro = r"""
+        <span class="auth-kind">Placement team</span>
+        <h2>Placement team sign in</h2>
+        <p class="muted">Use your official college email. We'll email you a 6-digit code.</p>"""
+        links = r"""
+        <a href="/institutions/request">New placement team? Request an account</a>
+        <a class="faint" href="/privacy">Privacy notice</a>"""
+    else:
+        intro = r"""
         <h2>Sign in</h2>
-        <p class="muted">We'll email you a 6-digit code.</p>
+        <p class="muted">We'll email you a 6-digit code.</p>"""
+        links = r"""
+        <a href="/register">New here? Create an account</a>
+        <a class="faint" href="/request-access">No access yet? Request access</a>
+        <a class="faint" href="/privacy">Privacy notice</a>"""
+    card = _auth_switch(kind) + r"""
+        <div class="btn-row" style="gap:18px"><span class="step on" id="step-1"><b>1</b>Email</span><span class="step" id="step-2"><b>2</b>Code</span></div>""" + intro + r"""
         <form id="request-form" novalidate>
           <label class="field" for="email"><span class="field-label">Email <span class="req" aria-hidden="true">*</span></span><input id="email" name="email" type="email" autocomplete="email" maxlength="254" pattern="^[^\s@]+@[^\s@]+\.[^\s@]{2,}$" required autofocus></label>
+          """ + ('<input name="kind" type="hidden" value="admin">' if admin else "") + r"""
           <button class="btn btn-primary" id="send-otp" type="submit">Send code</button>
         </form>
         <form id="verify-form" class="hidden" method="post" action="/api/auth/verify">
-          <input id="verify-email" name="email" type="hidden">
+          <input id="verify-email" name="email" type="hidden">""" + ({"placement": '<input name="next" type="hidden" value="/institution">',
+                                                                        "admin": '<input name="next" type="hidden" value="/admin/access">'}.get(kind, "")) + r"""
           <label class="field" for="otp">6-digit code<input id="otp" class="otp-input" name="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" required></label>
           <button class="btn btn-primary" type="submit">Sign in</button>
           <button class="btn btn-quiet" id="change-email" type="button">Use a different email</button>
         </form>
         <p id="status" class="auth-status" role="status" aria-live="polite"></p>
-        <a class="btn btn-primary hidden" id="request-access" href="/request-access">Request access</a>
-        <hr class="divider" style="margin:4px 0">
-        <a href="/register">New here? Create an account</a>
-        <a class="faint" href="/request-access">No access yet? Request access</a>
-        <a class="faint" href="/institutions/request">Placement team? Request an account</a>
-        <a class="faint" href="/privacy">Privacy notice</a>
-"""
+        <a class="btn btn-primary hidden" id="request-access" href="__ACCESS_HREF__">__ACCESS_LABEL__</a>
+        <hr class="divider" style="margin:4px 0">""" + links + "\n"
+    card = (card.replace("__ACCESS_HREF__", "/institutions/request" if placement else "/request-access")
+                .replace('class="btn btn-primary hidden" id="request-access"', 'class="btn btn-primary hidden" id="request-access" hidden' if admin else 'class="btn btn-primary hidden" id="request-access"')
+                .replace("__ACCESS_LABEL__", "Request a placement team account" if placement else "Request access"))
     script = r"""
     const requestForm = document.getElementById('request-form');
     const verifyForm = document.getElementById('verify-form');
@@ -4928,6 +5072,18 @@ def _login_page() -> str:
       }
     });
 """
+    if admin:
+        return _auth_page(
+            "Admin sign in", "Manage who uses Job Hunting Agent.",
+            "Approve requests, open or close sign-in, and see everyone's details.",
+            card, script, kind="admin",
+        )
+    if placement:
+        return _auth_page(
+            "Placement team sign in", "Run your college's placement drive.",
+            "Invite your students, follow their progress and see who is ready for each opening.",
+            card, script, kind="placement",
+        )
     return _auth_page(
         "Sign in", "Find jobs that fit your resume.",
         "Score your resume, see matched openings and practise for the interview.",

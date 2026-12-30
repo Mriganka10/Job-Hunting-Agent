@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from html import escape
 
-ASSET_VERSION = "20261230d"
+ASSET_VERSION = "20261230i"
 # Arabic faces are loaded by unicode-range, so English pages
 # download only the Latin files.
 FONTS_URL = (

@@ -1114,6 +1114,52 @@ Approved emails	स्वीकृत ईमेल	عناوين البريد ا�
 Approved.	स्वीकृत।	تمت الموافقة.
 Approved. They have been emailed.	स्वीकृत। उन्हें ईमेल भेज दिया गया है।	تمت الموافقة. أُرسل إليهم بريد إلكتروني.
 Approve	स्वीकृत करें	موافقة
+Admin	एडमिन	المسؤول
+Admin sign in	एडमिन साइन इन	تسجيل دخول المسؤول
+For Kairoz admins only. We'll email you a 6-digit code.	केवल Kairoz एडमिन के लिए। हम आपको 6 अंकों का कोड ईमेल करेंगे।	لمسؤولي Kairoz فقط. سنرسل إليك رمزًا من 6 أرقام.
+Manage who uses Job Hunting Agent.	तय करें कि Job Hunting Agent कौन इस्तेमाल करे।	تحكّم في من يستخدم وكيل البحث عن عمل.
+Approve requests, open or close sign-in, and see everyone's details.	अनुरोध स्वीकृत करें, साइन इन खोलें या बंद करें, और सबकी जानकारी देखें।	وافق على الطلبات، وافتح تسجيل الدخول أو أغلقه، واطّلع على تفاصيل الجميع.
+Approve or reject people waiting to sign in.	साइन इन की प्रतीक्षा कर रहे लोगों को स्वीकृत या अस्वीकार करें।	وافق على المنتظرين لتسجيل الدخول أو ارفضهم.
+Kairoz only, or open to everyone, with one button.	एक बटन से केवल Kairoz, या सभी के लिए खुला।	Kairoz فقط أو مفتوح للجميع، بزر واحد.
+The details everyone filled in, with an Excel download.	सबकी भरी हुई जानकारी, Excel डाउनलोड के साथ।	التفاصيل التي ملأها الجميع، مع تنزيل Excel.
+This sign-in is only for Kairoz admins. Use Student or teacher to sign in.	यह साइन इन केवल Kairoz एडमिन के लिए है। साइन इन के लिए छात्र या शिक्षक चुनें।	تسجيل الدخول هذا لمسؤولي Kairoz فقط. استخدم طالب أو معلم لتسجيل الدخول.
+Removed access	हटाया गया एक्सेस	الوصول المُزال
+People an admin took access away from. They stay out, even with an account, until you allow them again.	जिन लोगों का एक्सेस एडमिन ने हटाया। खाता होने पर भी वे तब तक बाहर रहेंगे जब तक आप दोबारा अनुमति न दें।	أشخاص أزال مسؤول وصولهم. يبقون خارجًا حتى مع وجود حساب، إلى أن تسمح لهم مجددًا.
+Allow again	फिर से अनुमति दें	السماح مجددًا
+Remove access	एक्सेस हटाएँ	إزالة الوصول
+Removed	हटाया गया	أُزيل
+Has an account	खाता है	لديه حساب
+They can sign in again.	वे फिर से साइन इन कर सकते हैं।	يمكنهم تسجيل الدخول مجددًا.
+Access removed. They are signed out on their next click.	एक्सेस हटाया गया। अगले क्लिक पर वे साइन आउट हो जाएँगे।	أُزيل الوصول. سيُسجَّل خروجهم عند النقرة التالية.
+Kairoz only: Kairoz emails, people who already have an account and the people you approve below can sign in. New emails have to request access.	केवल Kairoz: Kairoz ईमेल, जिनका पहले से खाता है और नीचे आपके स्वीकृत लोग साइन इन कर सकते हैं। नए ईमेल को एक्सेस का अनुरोध करना होगा।	Kairoz فقط: يمكن لبريد Kairoz ومن لديهم حساب بالفعل ومن توافق عليهم أدناه تسجيل الدخول. على العناوين الجديدة طلب الوصول.
+Admins and always-allowed emails are set in the app settings, not here.	एडमिन और हमेशा अनुमति वाले ईमेल ऐप सेटिंग्स में तय होते हैं, यहाँ नहीं।	يُحدَّد المسؤولون والعناوين المسموح بها دائمًا في إعدادات التطبيق، لا هنا.
+This person's access was not removed.	इस व्यक्ति का एक्सेस हटाया नहीं गया था।	لم يُزل وصول هذا الشخص.
+Student or teacher	छात्र या शिक्षक	طالب أو معلم
+Placement team sign in	प्लेसमेंट टीम साइन इन	تسجيل دخول فريق التوظيف
+Use your official college email. We'll email you a 6-digit code.	अपने कॉलेज का आधिकारिक ईमेल इस्तेमाल करें। हम आपको 6 अंकों का कोड ईमेल करेंगे।	استخدم بريد كليتك الرسمي. سنرسل إليك رمزًا من 6 أرقام.
+New placement team? Request an account	नई प्लेसमेंट टीम? खाते का अनुरोध करें	فريق توظيف جديد؟ اطلب حسابًا
+Run your college's placement drive.	अपने कॉलेज का प्लेसमेंट अभियान चलाएँ।	أدِر حملة التوظيف في كليتك.
+Invite your students, follow their progress and see who is ready for each opening.	अपने छात्रों को आमंत्रित करें, उनकी प्रगति देखें और जानें कि हर अवसर के लिए कौन तैयार है।	ادعُ طلابك وتابع تقدمهم واعرف من هو جاهز لكل فرصة.
+Add your students by email, batch and course.	ईमेल, बैच और कोर्स के साथ अपने छात्र जोड़ें।	أضف طلابك بالبريد الإلكتروني والدفعة والمقرر.
+Compare by batch	बैच के अनुसार तुलना करें	المقارنة حسب الدفعة
+Resume scores, practice and readiness for each batch.	हर बैच के रिज़्यूमे स्कोर, अभ्यास और तैयारी।	درجات السير الذاتية والتدريب والجاهزية لكل دفعة.
+Send an opening to a batch and see who is ready for it.	किसी बैच को अवसर भेजें और देखें कि कौन तैयार है।	أرسل فرصة إلى دفعة واعرف من هو جاهز لها.
+Choose how to sign in	साइन इन का तरीका चुनें	اختر طريقة تسجيل الدخول
+Student	छात्र	طالب
+Pending	लंबित	قيد الانتظار
+Search requests	अनुरोध खोजें	البحث في الطلبات
+History	इतिहास	السجل
+Move to rejected	अस्वीकृत में डालें	نقل إلى المرفوضة
+Reason (optional)	कारण (वैकल्पिक)	السبب (اختياري)
+Cancel	रद्द करें	إلغاء
+No approved requests yet.	अभी कोई स्वीकृत अनुरोध नहीं।	لا توجد طلبات موافق عليها بعد.
+No rejected requests.	कोई अस्वीकृत अनुरोध नहीं।	لا توجد طلبات مرفوضة.
+Requested	अनुरोध किया	طُلب
+Request updated	अनुरोध अपडेट हुआ	تم تحديث الطلب
+Access removed	एक्सेस हटाया गया	تمت إزالة الوصول
+This removes their access; they are signed out on their next click.	इससे उनका एक्सेस हट जाएगा; अगले क्लिक पर वे साइन आउट हो जाएँगे।	سيؤدي هذا إلى إزالة وصولهم، وسيُسجَّل خروجهم عند النقرة التالية.
+This request is already in that list. Refresh the page.	यह अनुरोध पहले से उसी सूची में है। पेज रीफ़्रेश करें।	هذا الطلب موجود بالفعل في تلك القائمة. حدّث الصفحة.
+Rejected. They have been emailed.	अस्वीकृत। उन्हें ईमेल भेज दिया गया है।	تم الرفض. أُرسل إليهم بريد إلكتروني.
 Teacher	शिक्षक	معلم
 Placement staff	प्लेसमेंट स्टाफ़	موظفو التوظيف
 Choose student, teacher or placement staff.	छात्र, शिक्षक या प्लेसमेंट स्टाफ़ चुनें।	اختر طالبًا أو معلمًا أو موظف توظيف.
@@ -1254,6 +1300,12 @@ when you ask for a cover letter, a review or a coaching note, the text it needs 
 # (English regex, Hindi template, Arabic template). $1 = captured value,
 # translated when it is itself interface text; $L1 = a translated list.
 PATTERNS = [
+    (r"Everyone who already has an account: (\d+) people", "जिनका पहले से खाता है: $1 लोग", "كل من لديه حساب بالفعل: $1 أشخاص"),
+    (r"Removed by (.+), (.+)", "$1 द्वारा हटाया गया, $2", "أزاله $1، $2"),
+    (r"Approved by (.+), (.+)", "$1 द्वारा स्वीकृत, $2", "وافق عليه $1، $2"),
+    (r"Rejected by (.+), (.+)", "$1 द्वारा अस्वीकृत, $2", "رفضه $1، $2"),
+    (r"Requested (.+)", "अनुरोध किया $1", "طُلب $1"),
+    (r"Reason: (.+)", "कारण: $1", "السبب: $1"),
     (r"Last changed by (.+), (.+)\.", "अंतिम बदलाव $1 द्वारा, $2।", "آخر تغيير بواسطة $1، $2."),
     (r"Added by (.+), (.+)", "$1 द्वारा जोड़ा गया, $2", "أضافه $1، $2"),
     (r"Access request #(\d+)", "एक्सेस अनुरोध #$1", "طلب الوصول #$1"),

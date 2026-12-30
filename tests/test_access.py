@@ -65,7 +65,7 @@ def test_request_access_then_approve(locked):
     assert other_client.post(f"/api/admin/access/requests/{pending[0]['id']}/approve").status_code == 403
 
     assert admin.post(f"/api/admin/access/requests/{pending[0]['id']}/approve").json()["status"] == "approved"
-    assert admin.post(f"/api/admin/access/requests/{pending[0]['id']}/approve").status_code == 404   # already decided
+    assert admin.post(f"/api/admin/access/requests/{pending[0]['id']}/approve").status_code == 409   # already approved
     client = authenticated_client(outsider)
     # The details form comes first, and it starts empty.
     assert client.get("/", follow_redirects=False).headers["location"] == "/welcome"
@@ -90,10 +90,10 @@ def test_domain_and_email_grants_and_removal_signs_out(locked):
     assert added["value"] == domain
     student = authenticated_client(f"a.student@{domain}")
     assert student.get("/api/details").status_code == 200
-    # Removing the domain signs its users out on their next request.
+    # Removing the domain stops new people from it; someone who already has an account keeps access.
     assert admin.delete(f"/api/admin/access/grants/{added['id']}").status_code == 200
-    assert student.get("/api/details").status_code == 401
-    assert _code(TestClient(app), f"a.student@{domain}").status_code == 403
+    assert _code(TestClient(app), f"new.student@{domain}").status_code == 403
+    assert student.get("/api/details").status_code == 200
 
 
 def test_one_switch_opens_and_closes_sign_in(locked):
@@ -104,7 +104,8 @@ def test_one_switch_opens_and_closes_sign_in(locked):
     client = authenticated_client(outsider)
     assert client.get("/api/details").status_code == 200
     assert admin.post("/api/admin/access/mode", json={"mode": "kairoz_only"}).json()["mode"] == "kairoz_only"
-    assert client.get("/api/details").status_code == 401   # back to Kairoz only: signed out
+    assert client.get("/api/details").status_code == 200   # back to Kairoz only: people who used it keep access
+    assert _code(TestClient(app), _email()).status_code == 403   # new emails have to ask
     assert admin.post("/api/admin/access/mode", json={"mode": "everyone"}).status_code == 400
 
 
@@ -170,3 +171,161 @@ def test_people_page_is_for_admins_and_deletion_removes_details(locked):
     ops_db.delete_user_rows(email)
     access.forget()
     assert access.details_for(email) is None and not access.may_sign_in(email)
+
+
+def _request(email: str, name: str = "Riya Sen") -> int:
+    TestClient(app).post("/api/access/request", json={"email": email, "name": name, "role": "student",
+                                                       "mobile": "9876543210", "organisation": "Test College"})
+    return access.latest_request(email)["id"]
+
+
+def _in(admin, status: str, email: str) -> bool:
+    return any(item["user_email"] == email for item in admin.get("/api/admin/access", params={"requests": status}).json()["requests"])
+
+
+def test_pending_approved_rejected_lists_and_history(locked):
+    admin_email = f"admin-{uuid4().hex[:6]}@kairozcorporation.com"
+    admin = authenticated_client(admin_email)
+    first, second = _email(), _email()
+    first_id, second_id = _request(first), _request(second)
+    before = admin.get("/api/admin/access").json()["counts"]
+    assert _in(admin, "pending", first) and _in(admin, "pending", second)
+
+    # Pending -> Approved: can sign in.
+    approved = admin.post(f"/api/admin/access/requests/{first_id}/approve").json()
+    assert approved["status"] == "approved" and approved["previous_status"] == "pending"
+    assert _in(admin, "approved", first) and not _in(admin, "pending", first) and access.may_sign_in(first)
+    # Pending -> Rejected with a reason: cannot sign in.
+    admin.post(f"/api/admin/access/requests/{second_id}/reject", json={"note": "Not a partner college"})
+    row = next(item for item in admin.get("/api/admin/access", params={"requests": "rejected"}).json()["requests"] if item["user_email"] == second)
+    assert row["decided_by"] == admin_email and row["decision_note"] == "Not a partner college" and not access.may_sign_in(second)
+    counts = admin.get("/api/admin/access").json()["counts"]
+    assert counts["pending"] == before["pending"] - 2 and counts["approved"] == before["approved"] + 1 and counts["rejected"] == before["rejected"] + 1
+
+    # Change of mind both ways.
+    admin.post(f"/api/admin/access/requests/{second_id}/approve")
+    assert _in(admin, "approved", second) and access.may_sign_in(second)
+    user = authenticated_client(first)
+    admin.post(f"/api/admin/access/requests/{first_id}/reject", json={"note": "Left the college"})
+    assert _in(admin, "rejected", first) and not access.may_sign_in(first)
+    assert user.get("/api/details").status_code == 401          # signed out at once
+    assert admin.post(f"/api/admin/access/requests/{first_id}/reject").status_code == 409   # already there
+
+    steps = [(step["action"], step["actor"], step["note"]) for step in admin.get(f"/api/admin/access/requests/{first_id}/history").json()["history"]]
+    assert steps == [("requested", first, ""), ("approved", admin_email, ""), ("rejected", admin_email, "Left the college")]
+
+    # Search, and the Excel file per list.
+    assert [item["user_email"] for item in admin.get("/api/admin/access", params={"requests": "rejected", "q": first}).json()["requests"]] == [first]
+    sheet = admin.get("/api/admin/access/requests.xlsx", params={"status": "rejected"})
+    assert sheet.status_code == 200 and sheet.content.startswith(b"PK")
+    # Not for non-admins.
+    assert TestClient(app).get(f"/api/admin/access/requests/{first_id}/history").status_code == 401
+
+
+def test_requesting_again_and_removing_an_approved_email(locked):
+    admin = authenticated_client(f"admin-{uuid4().hex[:6]}@kairozcorporation.com")
+    email = _email()
+    request_id = _request(email, "Riya")
+    assert _request(email, "Riya Sen") == request_id            # asking again while waiting updates the same request
+    assert admin.get("/api/admin/access", params={"q": email}).json()["requests"][0]["name"] == "Riya Sen"
+    admin.post(f"/api/admin/access/requests/{request_id}/reject")
+    new_id = _request(email)                                     # after a rejection: a new request; the old one stays as a record
+    assert new_id != request_id and _in(admin, "rejected", email) and _in(admin, "pending", email)
+
+    admin.post(f"/api/admin/access/requests/{new_id}/approve")
+    grant = next(item for item in admin.get("/api/admin/access").json()["grants"] if item["value"] == email)
+    admin.delete(f"/api/admin/access/grants/{grant['id']}")      # removing the email moves the request to Rejected
+    assert not _in(admin, "approved", email) and not access.may_sign_in(email)
+    assert admin.get(f"/api/admin/access/requests/{new_id}/history").json()["history"][-1]["action"] == "access_removed"
+
+    ops_db.delete_user_rows(email)
+    assert access.request_history(new_id) == [] and access.latest_request(email) is None
+
+
+def test_placement_team_has_its_own_sign_in(locked):
+    client = TestClient(app)
+    person, placement = client.get("/login").text, client.get("/institution/login").text
+    assert 'class="auth"' in person and 'aria-current="page">Student or teacher' in person
+    assert 'class="auth is-placement"' in placement and 'aria-current="page">Placement team' in placement
+    assert "Placement team sign in" in placement and 'name="next" type="hidden" value="/institution"' in placement
+    assert "Placement team sign in" not in person
+    assert client.get("/institution", follow_redirects=False).headers["location"] == "/institution/login"
+
+    tpo = _email()
+    institution_db.create_institution(f"College {uuid4().hex[:4]}", "test@kairozcorporation.com", [tpo])
+    access.forget()
+    code = client.post("/api/auth/request-otp", data={"email": tpo}).json()["dev_otp"]
+    signed = client.post("/api/auth/verify", data={"email": tpo, "otp": code, "next": "/institution"}, follow_redirects=False)
+    assert signed.headers["location"] == "/welcome"                      # details first
+    saved = client.post("/api/details", json={"role": "placement", "name": "A Das", "institution": "Test University"})
+    assert saved.json()["next"] == "/institution"
+    assert client.get("/institution/login", follow_redirects=False).headers["location"] == "/institution"
+    # A student using the placement sign-in still lands on the normal dashboard.
+    student = _email()
+    access.grant("email", student, "test@kairozcorporation.com")
+    other = TestClient(app)
+    code = other.post("/api/auth/request-otp", data={"email": student}).json()["dev_otp"]
+    assert other.post("/api/auth/verify", data={"email": student, "otp": code, "next": "/institution"},
+                      follow_redirects=False).headers["location"] == "/welcome"
+    other.post("/api/details", json={"role": "student", "name": "R", "mobile": "9876543210", "course": "MBA", "batch": "1", "specialisation": "HR"})
+    code = other.post("/api/auth/request-otp", data={"email": student}).json()["dev_otp"]
+    assert other.post("/api/auth/verify", data={"email": student, "otp": code, "next": "/institution"},
+                      follow_redirects=False).headers["location"] == "/"
+
+
+def test_existing_accounts_keep_access_and_admins_can_remove_them(locked):
+    admin = authenticated_client(f"admin-{uuid4().hex[:6]}@kairozcorporation.com")
+    old_user = _email()
+    db.ensure_user(old_user)                     # signed in before the portal was locked
+    access.forget()
+    assert access.access_reason(old_user) == "existing" and _code(TestClient(app), old_user).status_code == 200
+    assert admin.get("/api/admin/access").json()["existing_accounts"] >= 1
+
+    client = authenticated_client(old_user)
+    assert admin.post("/api/admin/access/remove", json={"email": old_user, "note": "Left"}).status_code == 200
+    assert client.get("/api/details").status_code == 401        # signed out at once
+    assert _code(TestClient(app), old_user).status_code == 403
+    row = next(item for item in admin.get("/api/admin/people", params={"q": old_user}).json()["people"])
+    assert row["access"] == "blocked"
+    removed = next(item for item in admin.get("/api/admin/access").json()["removed"] if item["value"] == old_user)
+    # Removed people stay out even when sign-in is open to everyone.
+    admin.post("/api/admin/access/mode", json={"mode": "open"})
+    assert not access.may_sign_in(old_user)
+    admin.post("/api/admin/access/mode", json={"mode": "kairoz_only"})
+    assert admin.delete(f"/api/admin/access/removed/{removed['id']}").status_code == 200
+    assert access.may_sign_in(old_user)
+    # Same from the People page, and admins cannot be removed there.
+    admin.post("/api/admin/access/remove", json={"email": old_user})
+    assert admin.post("/api/admin/access/allow", json={"email": old_user}).status_code == 200 and access.may_sign_in(old_user)
+    assert admin.post("/api/admin/access/remove", json={"email": "someone@kairozcorporation.com"}).status_code == 400
+    assert authenticated_client(old_user).post("/api/admin/access/remove", json={"email": _email()}).status_code in (403, 428)
+
+
+def test_moving_an_approved_person_to_rejected_keeps_them_out(locked):
+    admin = authenticated_client(f"admin-{uuid4().hex[:6]}@kairozcorporation.com")
+    email = _email()
+    request_id = _request(email)
+    admin.post(f"/api/admin/access/requests/{request_id}/approve")
+    authenticated_client(email)                  # signs in, so now has an account
+    admin.post(f"/api/admin/access/requests/{request_id}/reject")
+    assert not access.may_sign_in(email)         # an account alone does not bring them back
+    admin.post(f"/api/admin/access/requests/{request_id}/approve")
+    assert access.may_sign_in(email)
+
+
+def test_admin_sign_in_page(locked):
+    client = TestClient(app)
+    page = client.get("/admin/login").text
+    assert 'class="auth is-admin"' in page and 'aria-current="page">Admin' in page and "Admin sign in" in page
+    assert client.get("/admin/access", follow_redirects=False).headers["location"] == "/admin/login"
+    assert client.get("/admin/people", follow_redirects=False).headers["location"] == "/admin/login"
+    # Only admins get a code from this page.
+    outsider = _email()
+    access.grant("email", outsider, "test@kairozcorporation.com")
+    refused = client.post("/api/auth/request-otp", data={"email": outsider, "kind": "admin"})
+    assert refused.status_code == 403 and "only for Kairoz admins" in refused.json()["detail"]
+    admin_email = f"admin-{uuid4().hex[:6]}@kairozcorporation.com"
+    code = client.post("/api/auth/request-otp", data={"email": admin_email, "kind": "admin"}).json()["dev_otp"]
+    signed = client.post("/api/auth/verify", data={"email": admin_email, "otp": code, "next": "/admin/access"}, follow_redirects=False)
+    assert signed.headers["location"] == "/admin/access"
+    assert client.get("/admin/login", follow_redirects=False).headers["location"] == "/admin/access"
