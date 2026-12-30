@@ -118,6 +118,12 @@ def init_access_db() -> None:
               created_at {real} NOT NULL)""",
         "CREATE INDEX IF NOT EXISTS idx_access_requests_status ON access_requests(status, created_at)",
         "CREATE INDEX IF NOT EXISTS idx_access_requests_email ON access_requests(user_email)",
+        # Every step of every request, never edited: requested, updated, approved, rejected, access_removed.
+        f"""CREATE TABLE IF NOT EXISTS access_request_events (
+              id {pk}, request_id INTEGER NOT NULL, user_email TEXT NOT NULL, action TEXT NOT NULL,
+              from_status TEXT NOT NULL DEFAULT '', to_status TEXT NOT NULL DEFAULT '', actor TEXT NOT NULL DEFAULT '',
+              note TEXT NOT NULL DEFAULT '', created_at {real} NOT NULL)""",
+        "CREATE INDEX IF NOT EXISTS idx_access_request_events_request ON access_request_events(request_id, created_at)",
         # The details form (one row per user).
         f"""CREATE TABLE IF NOT EXISTS user_details (
               user_email TEXT PRIMARY KEY, role TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', mobile TEXT NOT NULL DEFAULT '',
@@ -131,6 +137,16 @@ def init_access_db() -> None:
         for statement in statements:
             conn.execute(statement)
         db._ensure_column(conn, "user_details", "institution", "TEXT NOT NULL DEFAULT ''")
+        db._ensure_column(conn, "access_requests", "decision_note", "TEXT NOT NULL DEFAULT ''")
+        db._ensure_column(conn, "access_requests", "updated_at", real)
+        # Requests made before the history table existed get their first steps written once.
+        _q(conn, """INSERT INTO access_request_events (request_id, user_email, action, to_status, actor, created_at)
+                    SELECT r.id, r.user_email, 'requested', 'pending', r.user_email, r.created_at FROM access_requests r
+                    WHERE NOT EXISTS (SELECT 1 FROM access_request_events e WHERE e.request_id = r.id)""")
+        _q(conn, """INSERT INTO access_request_events (request_id, user_email, action, from_status, to_status, actor, created_at)
+                    SELECT r.id, r.user_email, r.status, 'pending', r.status, r.decided_by, r.decided_at FROM access_requests r
+                    WHERE r.status IN ('approved', 'rejected') AND r.decided_at IS NOT NULL
+                    AND NOT EXISTS (SELECT 1 FROM access_request_events e WHERE e.request_id = r.id AND e.action = r.status)""")
 
 
 def access_mode() -> str:
@@ -169,11 +185,14 @@ def access_reason(email: str) -> str:
         return "admin"
     if is_staff(normalized):
         return "trusted"
-    if access_mode() == "open":
-        return "open"
 
     def compute() -> str:
         with db.connection() as conn:
+            # Someone an admin took access away from stays out, in both modes, until an admin allows them again.
+            if _one(conn, "SELECT id FROM access_grants WHERE kind = 'block' AND value = ?", (normalized,)):
+                return ""
+            if access_mode() == "open":
+                return "open"
             if _one(conn, "SELECT id FROM access_grants WHERE kind = 'email' AND value = ?", (normalized,)):
                 return "email"
             if _one(conn, "SELECT id FROM access_grants WHERE kind = 'domain' AND value = ?", (_domain(normalized),)):
@@ -181,9 +200,11 @@ def access_reason(email: str) -> str:
             # Placement teams and students of an institution Kairoz created.
             member = _one(conn, "SELECT role FROM institution_members WHERE user_email = ? AND status IN ('invited', 'active') "
                                 "ORDER BY role LIMIT 1", (normalized,))
+            # Anyone who already used the portal keeps access; only new emails have to ask.
+            existing = _one(conn, "SELECT id FROM users WHERE email = ?", (normalized,))
         if member:
             return "placement_team" if member.get("role") == "admin" else "invitation"
-        return ""
+        return "existing" if existing else ""
     return _cached("access", normalized, compute)
 
 
@@ -206,6 +227,8 @@ def grant(kind: str, value: str, by: str, note: str = "") -> dict[str, Any]:
         raise ValueError("Choose email or domain.")
     value = db.normalize_email(value) if kind == "email" else normalize_domain(value)
     with db.connection() as conn:
+        if kind == "email":
+            _q(conn, "DELETE FROM access_grants WHERE kind = 'block' AND value = ?", (value,))
         existing = _one(conn, "SELECT * FROM access_grants WHERE kind = ? AND value = ?", (kind, value))
         if not existing:
             _insert(conn, "INSERT INTO access_grants (kind, value, note, created_by, created_at) VALUES (?, ?, ?, ?, ?)",
@@ -215,13 +238,59 @@ def grant(kind: str, value: str, by: str, note: str = "") -> dict[str, Any]:
     return existing or {}
 
 
-def revoke(grant_id: int) -> dict[str, Any] | None:
+def revoke(grant_id: int, by: str = "") -> dict[str, Any] | None:
     with db.connection() as conn:
         row = _one(conn, "SELECT * FROM access_grants WHERE id = ?", (int(grant_id),))
         if row:
             _q(conn, "DELETE FROM access_grants WHERE id = ?", (int(grant_id),))
+            if row["kind"] == "email":   # keep the Approved list true: their request moves to Rejected
+                for request in _all(conn, "SELECT * FROM access_requests WHERE user_email = ? AND status = 'approved'", (row["value"],)):
+                    _set_status(conn, request, "rejected", by, "Removed from approved emails", action="access_removed")
+                _block(conn, row["value"], by, "Removed from approved emails")
     forget()
     return row
+
+
+def _block(conn, email: str, by: str, note: str) -> None:
+    """Keep someone out even though they already have an account."""
+    if not _one(conn, "SELECT id FROM access_grants WHERE kind = 'block' AND value = ?", (email,)):
+        _insert(conn, "INSERT INTO access_grants (kind, value, note, created_by, created_at) VALUES ('block', ?, ?, ?, ?)",
+                (email, note[:200], db.normalize_email(by) if by else "", time.time()))
+
+
+def block(email: str, by: str, note: str = "") -> None:
+    normalized = db.normalize_email(email)
+    with db.connection() as conn:
+        _q(conn, "DELETE FROM access_grants WHERE kind = 'email' AND value = ?", (normalized,))
+        _block(conn, normalized, by, note)
+    forget(normalized)
+
+
+def allow_again(block_id: int) -> dict[str, Any] | None:
+    """Lift a removal: the person can sign in again (as someone who already has an account)."""
+    with db.connection() as conn:
+        row = _one(conn, "SELECT * FROM access_grants WHERE id = ? AND kind = 'block'", (int(block_id),))
+        if row:
+            _q(conn, "DELETE FROM access_grants WHERE id = ?", (int(block_id),))
+    forget()
+    return row
+
+
+def allow_email(email: str) -> bool:
+    normalized = db.normalize_email(email)
+    with db.connection() as conn:
+        row = _one(conn, "SELECT id FROM access_grants WHERE kind = 'block' AND value = ?", (normalized,))
+        if row:
+            _q(conn, "DELETE FROM access_grants WHERE id = ?", (row["id"],))
+    forget(normalized)
+    return bool(row)
+
+
+def existing_accounts() -> int:
+    with db.connection() as conn:
+        row = _one(conn, "SELECT COUNT(*) AS n FROM users u WHERE NOT EXISTS "
+                         "(SELECT 1 FROM access_grants g WHERE g.kind = 'block' AND g.value = u.email)")
+    return int((row or {}).get("n") or 0)
 
 
 def grants() -> list[dict[str, Any]]:
@@ -230,6 +299,28 @@ def grants() -> list[dict[str, Any]]:
 
 
 # ------------------------------------------------------------------ access requests
+REQUEST_STATUSES = ("pending", "approved", "rejected")
+
+
+def _event(conn, request: dict[str, Any], action: str, actor: str, *, from_status: str = "", to_status: str = "", note: str = "") -> None:
+    _insert(conn, """INSERT INTO access_request_events (request_id, user_email, action, from_status, to_status, actor, note, created_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            (int(request["id"]), request["user_email"], action, from_status, to_status, db.normalize_email(actor) if "@" in str(actor) else str(actor or ""),
+             str(note or "")[:300], time.time()))
+
+
+def _set_status(conn, request: dict[str, Any], status: str, by: str, note: str = "", *, action: str = "") -> bool:
+    """Move one request to a new list; the WHERE on the old status stops two admins deciding the same request at once."""
+    now = time.time()
+    changed = _q(
+        conn, "UPDATE access_requests SET status = ?, decided_by = ?, decided_at = ?, decision_note = ?, updated_at = ? WHERE id = ? AND status = ?",
+        (status, db.normalize_email(by) if by else "", now, str(note or "")[:300], now, int(request["id"]), request["status"]),
+    ).rowcount
+    if changed:
+        _event(conn, request, action or status, by, from_status=request["status"], to_status=status, note=note)
+    return bool(changed)
+
+
 def create_request(email: str, *, name: str, role: str, mobile: str, organisation: str, message: str) -> dict[str, Any]:
     normalized = db.normalize_email(email)
     if role not in ROLES:
@@ -241,36 +332,71 @@ def create_request(email: str, *, name: str, role: str, mobile: str, organisatio
     if not organisation:
         raise ValueError("Enter your institution name." if role == "placement" else "Enter your college or organisation.")
     mobile = "" if role == "placement" else valid_mobile(mobile)   # placement staff give name and institution only
+    message = str(message or "").strip()[:500]
+    now = time.time()
     with db.connection() as conn:
         pending = _one(conn, "SELECT * FROM access_requests WHERE user_email = ? AND status = 'pending'", (normalized,))
-        if pending:
-            _q(conn, "UPDATE access_requests SET name = ?, role = ?, mobile = ?, organisation = ?, message = ?, created_at = ? WHERE id = ?",
-               (name, role, mobile, organisation, str(message or "").strip()[:500], time.time(), pending["id"]))
+        if pending:   # asked again while waiting: same request, details refreshed, first request time kept
+            _q(conn, "UPDATE access_requests SET name = ?, role = ?, mobile = ?, organisation = ?, message = ?, updated_at = ? WHERE id = ?",
+               (name, role, mobile, organisation, message, now, pending["id"]))
+            _event(conn, pending, "updated", normalized, from_status="pending", to_status="pending")
             return {**pending, "updated": True}
-        request_id = _insert(conn, """INSERT INTO access_requests (user_email, name, role, mobile, organisation, message, created_at)
-                                      VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                             (normalized, name, role, mobile, organisation, str(message or "").strip()[:500], time.time()))
-        return _one(conn, "SELECT * FROM access_requests WHERE id = ?", (request_id,)) or {}
+        # A new request (also after an earlier rejection: the old one stays in Rejected as a record).
+        request_id = _insert(conn, """INSERT INTO access_requests (user_email, name, role, mobile, organisation, message, created_at, updated_at)
+                                      VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                             (normalized, name, role, mobile, organisation, message, now, now))
+        row = _one(conn, "SELECT * FROM access_requests WHERE id = ?", (request_id,)) or {}
+        _event(conn, row, "requested", normalized, to_status="pending")
+        return row
 
 
-def requests(status: str = "pending", limit: int = 200) -> list[dict[str, Any]]:
+def request_counts() -> dict[str, int]:
     with db.connection() as conn:
-        if status == "all":
-            return _all(conn, "SELECT * FROM access_requests ORDER BY created_at DESC LIMIT ?", (int(limit),))
-        return _all(conn, "SELECT * FROM access_requests WHERE status = ? ORDER BY created_at DESC LIMIT ?", (status, int(limit)))
+        rows = _all(conn, "SELECT status, COUNT(*) AS n FROM access_requests GROUP BY status")
+    counts = {status: 0 for status in REQUEST_STATUSES}
+    counts.update({row["status"]: int(row["n"]) for row in rows if row["status"] in counts})
+    return counts
 
 
-def decide_request(request_id: int, *, approve: bool, by: str) -> dict[str, Any] | None:
+def requests(status: str = "pending", query: str = "", limit: int = 500) -> list[dict[str, Any]]:
+    clauses, params = [], []
+    if status in REQUEST_STATUSES:
+        clauses.append("status = ?")
+        params.append(status)
+    if query.strip():
+        like = f"%{query.strip().lower()[:80]}%"
+        clauses.append("(LOWER(user_email) LIKE ? OR LOWER(name) LIKE ? OR LOWER(organisation) LIKE ?)")
+        params += [like, like, like]
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    # Pending: oldest first, so nobody waits forever. Decided lists: latest decision first.
+    order = "created_at ASC" if status == "pending" else "COALESCE(decided_at, created_at) DESC"
     with db.connection() as conn:
-        row = _one(conn, "SELECT * FROM access_requests WHERE id = ? AND status = 'pending'", (int(request_id),))
-        if not row:
+        return _all(conn, f"SELECT * FROM access_requests {where} ORDER BY {order} LIMIT ?", (*params, int(limit)))
+
+
+def request_history(request_id: int) -> list[dict[str, Any]]:
+    with db.connection() as conn:
+        return _all(conn, "SELECT action, from_status, to_status, actor, note, created_at FROM access_request_events "
+                          "WHERE request_id = ? ORDER BY created_at, id", (int(request_id),))
+
+
+def decide_request(request_id: int, *, approve: bool, by: str, note: str = "") -> dict[str, Any] | None:
+    """Approve or reject. Works from any list, so an admin can change their mind:
+    pending -> approved / rejected, rejected -> approved, approved -> rejected (removes their access).
+    Returns None when the request is missing or already in that list."""
+    target = "approved" if approve else "rejected"
+    with db.connection() as conn:
+        row = _one(conn, "SELECT * FROM access_requests WHERE id = ?", (int(request_id),))
+        if not row or row["status"] == target or not _set_status(conn, row, target, by, note):
             return None
-        _q(conn, "UPDATE access_requests SET status = ?, decided_by = ?, decided_at = ? WHERE id = ?",
-           ("approved" if approve else "rejected", db.normalize_email(by), time.time(), int(request_id)))
+        if not approve:
+            _q(conn, "DELETE FROM access_grants WHERE kind = 'email' AND value = ?", (row["user_email"],))
+            if row["status"] == "approved":   # taking access away from someone who may already have an account
+                _block(conn, row["user_email"], by, note or "Moved to rejected")
     if approve:
         grant("email", row["user_email"], by, note=f"Access request #{row['id']}")
     forget(row["user_email"])
-    return {**row, "status": "approved" if approve else "rejected"}
+    return {**row, "status": target, "previous_status": row["status"]}
 
 
 def latest_request(email: str) -> dict[str, Any] | None:

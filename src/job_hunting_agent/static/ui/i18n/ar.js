@@ -1094,6 +1094,52 @@ window.JHA_I18N = {
   "Approved.": "تمت الموافقة.",
   "Approved. They have been emailed.": "تمت الموافقة. أُرسل إليهم بريد إلكتروني.",
   "Approve": "موافقة",
+  "Admin": "المسؤول",
+  "Admin sign in": "تسجيل دخول المسؤول",
+  "For Kairoz admins only. We'll email you a 6-digit code.": "لمسؤولي Kairoz فقط. سنرسل إليك رمزًا من 6 أرقام.",
+  "Manage who uses Job Hunting Agent.": "تحكّم في من يستخدم وكيل البحث عن عمل.",
+  "Approve requests, open or close sign-in, and see everyone's details.": "وافق على الطلبات، وافتح تسجيل الدخول أو أغلقه، واطّلع على تفاصيل الجميع.",
+  "Approve or reject people waiting to sign in.": "وافق على المنتظرين لتسجيل الدخول أو ارفضهم.",
+  "Kairoz only, or open to everyone, with one button.": "Kairoz فقط أو مفتوح للجميع، بزر واحد.",
+  "The details everyone filled in, with an Excel download.": "التفاصيل التي ملأها الجميع، مع تنزيل Excel.",
+  "This sign-in is only for Kairoz admins. Use Student or teacher to sign in.": "تسجيل الدخول هذا لمسؤولي Kairoz فقط. استخدم طالب أو معلم لتسجيل الدخول.",
+  "Removed access": "الوصول المُزال",
+  "People an admin took access away from. They stay out, even with an account, until you allow them again.": "أشخاص أزال مسؤول وصولهم. يبقون خارجًا حتى مع وجود حساب، إلى أن تسمح لهم مجددًا.",
+  "Allow again": "السماح مجددًا",
+  "Remove access": "إزالة الوصول",
+  "Removed": "أُزيل",
+  "Has an account": "لديه حساب",
+  "They can sign in again.": "يمكنهم تسجيل الدخول مجددًا.",
+  "Access removed. They are signed out on their next click.": "أُزيل الوصول. سيُسجَّل خروجهم عند النقرة التالية.",
+  "Kairoz only: Kairoz emails, people who already have an account and the people you approve below can sign in. New emails have to request access.": "Kairoz فقط: يمكن لبريد Kairoz ومن لديهم حساب بالفعل ومن توافق عليهم أدناه تسجيل الدخول. على العناوين الجديدة طلب الوصول.",
+  "Admins and always-allowed emails are set in the app settings, not here.": "يُحدَّد المسؤولون والعناوين المسموح بها دائمًا في إعدادات التطبيق، لا هنا.",
+  "This person's access was not removed.": "لم يُزل وصول هذا الشخص.",
+  "Student or teacher": "طالب أو معلم",
+  "Placement team sign in": "تسجيل دخول فريق التوظيف",
+  "Use your official college email. We'll email you a 6-digit code.": "استخدم بريد كليتك الرسمي. سنرسل إليك رمزًا من 6 أرقام.",
+  "New placement team? Request an account": "فريق توظيف جديد؟ اطلب حسابًا",
+  "Run your college's placement drive.": "أدِر حملة التوظيف في كليتك.",
+  "Invite your students, follow their progress and see who is ready for each opening.": "ادعُ طلابك وتابع تقدمهم واعرف من هو جاهز لكل فرصة.",
+  "Add your students by email, batch and course.": "أضف طلابك بالبريد الإلكتروني والدفعة والمقرر.",
+  "Compare by batch": "المقارنة حسب الدفعة",
+  "Resume scores, practice and readiness for each batch.": "درجات السير الذاتية والتدريب والجاهزية لكل دفعة.",
+  "Send an opening to a batch and see who is ready for it.": "أرسل فرصة إلى دفعة واعرف من هو جاهز لها.",
+  "Choose how to sign in": "اختر طريقة تسجيل الدخول",
+  "Student": "طالب",
+  "Pending": "قيد الانتظار",
+  "Search requests": "البحث في الطلبات",
+  "History": "السجل",
+  "Move to rejected": "نقل إلى المرفوضة",
+  "Reason (optional)": "السبب (اختياري)",
+  "Cancel": "إلغاء",
+  "No approved requests yet.": "لا توجد طلبات موافق عليها بعد.",
+  "No rejected requests.": "لا توجد طلبات مرفوضة.",
+  "Requested": "طُلب",
+  "Request updated": "تم تحديث الطلب",
+  "Access removed": "تمت إزالة الوصول",
+  "This removes their access; they are signed out on their next click.": "سيؤدي هذا إلى إزالة وصولهم، وسيُسجَّل خروجهم عند النقرة التالية.",
+  "This request is already in that list. Refresh the page.": "هذا الطلب موجود بالفعل في تلك القائمة. حدّث الصفحة.",
+  "Rejected. They have been emailed.": "تم الرفض. أُرسل إليهم بريد إلكتروني.",
   "Teacher": "معلم",
   "Placement staff": "موظفو التوظيف",
   "Choose student, teacher or placement staff.": "اختر طالبًا أو معلمًا أو موظف توظيف.",
@@ -1231,6 +1277,30 @@ window.JHA_I18N = {
   "when you ask for a cover letter, a review or a coaching note, the text it needs (resume, answers, scores) is processed by our service providers, who do not keep it. You can turn this off below.": "عندما تطلب خطاب تقديم أو مراجعة أو ملاحظة تدريب، يعالج مزودو الخدمة لدينا النص اللازم (السيرة الذاتية والإجابات والدرجات) ولا يحتفظون به. يمكنك إيقاف ذلك أدناه."
  },
  "patterns": [
+  [
+   "Everyone who already has an account: (\\d+) people",
+   "كل من لديه حساب بالفعل: $1 أشخاص"
+  ],
+  [
+   "Removed by (.+), (.+)",
+   "أزاله $1، $2"
+  ],
+  [
+   "Approved by (.+), (.+)",
+   "وافق عليه $1، $2"
+  ],
+  [
+   "Rejected by (.+), (.+)",
+   "رفضه $1، $2"
+  ],
+  [
+   "Requested (.+)",
+   "طُلب $1"
+  ],
+  [
+   "Reason: (.+)",
+   "السبب: $1"
+  ],
   [
    "Last changed by (.+), (.+)\\.",
    "آخر تغيير بواسطة $1، $2."
