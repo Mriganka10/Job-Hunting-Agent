@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from html import escape
 
-ASSET_VERSION = "20261230i"
+ASSET_VERSION = "20261230n"
 # Arabic faces are loaded by unicode-range, so English pages
 # download only the Latin files.
 FONTS_URL = (
@@ -82,6 +82,7 @@ _ICONS = {
     "progress": '<path d="M4 19h16"/><path d="m5 15 4-4 3 3 6-7"/><path d="M15 7h3v3"/>',
     "privacy": '<path d="M12 3.5 5 6v5.5c0 4.2 3 7.5 7 9 4-1.5 7-4.8 7-9V6z"/><path d="m9 12 2 2 4-4"/>',
     "admin": '<path d="M5 19V11M10 19V5M15 19v-6M20 19V8"/>',
+    "gauge": '<path d="M4 17a8 8 0 1 1 16 0"/><path d="m12 17 4.5-5.5"/><circle cx="12" cy="17" r="1.2"/>',
     "institution": '<path d="M3.5 9.5 12 4.5l8.5 5"/><path d="M5.5 10v8M10 10v8M14 10v8M18.5 10v8"/><path d="M3.5 19.5h17"/>',
     "menu": '<path d="M4 7h16M4 12h16M4 17h16"/>',
     "theme": '<path d="M12 4a8 8 0 1 0 8 8 6 6 0 0 1-8-8z"/>',
@@ -113,6 +114,15 @@ def head(title: str) -> str:
         f'<link rel="stylesheet" href="{FONTS_URL}">'
         f'<link rel="stylesheet" href="/static/ui/app.css?v={ASSET_VERSION}">'
     )
+
+
+def _has_college_invitation(user_email: str) -> bool:
+    try:
+        from .campus_db import student_membership
+
+        return student_membership(user_email) is not None
+    except Exception:  # the page still renders if the table is not there yet
+        return False
 
 
 def _manages_institution(user_email: str) -> bool:
@@ -152,8 +162,11 @@ def app_shell(
             _nav_link("/mock-test", "Mock Test", "test", active, "mock-test"),
             _nav_link("/mock-interview", "Mock Interview", "interview", active, "mock-interview"),
             _nav_link("/progress", "Progress reports", "progress", active, "progress"),
+            _nav_link("/readiness", "My readiness", "gauge", active, "readiness"),
         ])
         account = _nav_link("/privacy", "Privacy &amp; my data", "privacy", active, "privacy")
+        if _has_college_invitation(user_email):
+            account += _nav_link("/sharing", "College sharing", "institution", active, "sharing")
         if _manages_institution(user_email):
             account += _nav_link("/institution", "Placement team", "institution", active, "institution")
         from .access import is_admin as _is_admin

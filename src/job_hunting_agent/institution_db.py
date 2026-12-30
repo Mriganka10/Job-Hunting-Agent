@@ -113,9 +113,10 @@ def admin_institutions(email: str) -> list[dict[str, Any]]:
 
 
 def is_admin(email: str, institution_id: int) -> bool:
+    """Placement cell head or staff: may change data. Deans and programme directors use the dashboard's own checks."""
     with db.connection() as conn:
-        return bool(_one(conn, "SELECT id FROM institution_members WHERE institution_id = ? AND user_email = ? AND role = 'admin' AND status = 'active'",
-                         (int(institution_id), _norm(email))))
+        return bool(_one(conn, "SELECT id FROM institution_members WHERE institution_id = ? AND user_email = ? AND role = 'admin' AND status = 'active' "
+                               "AND staff_role IN ('', 'head', 'staff')", (int(institution_id), _norm(email))))
 
 
 # ------------------------------------------------------------- students
@@ -193,17 +194,20 @@ def respond(email: str, institution_id: int, accept: bool) -> dict[str, Any]:
                                "AND institution_id <> ?", (normalized, int(institution_id)))
             if other:
                 raise ValueError("You already share your progress with another institution. Stop sharing there first.")
-            _q(conn, "UPDATE institution_members SET status = 'active', joined_at = ? WHERE id = ?", (time.time(), row["id"]))
+            _q(conn, "UPDATE institution_members SET status = 'active', joined_at = ?, consent_version = 1, withdrawn_at = NULL WHERE id = ?",
+               (time.time(), row["id"]))
         else:
-            _q(conn, "UPDATE institution_members SET status = 'declined' WHERE id = ?", (row["id"],))
+            _q(conn, "UPDATE institution_members SET status = 'declined', declined_at = ? WHERE id = ?", (time.time(), row["id"]))
+    from .campus_db import record_consent
+
+    record_consent(institution_id, normalized, "given" if accept else "declined", 1 if accept else 0)
     return {"status": "active" if accept else "declined"}
 
 
 def leave(email: str, institution_id: int) -> bool:
-    with db.connection() as conn:
-        cursor = _q(conn, "UPDATE institution_members SET status = 'left' WHERE institution_id = ? AND user_email = ? AND role = 'student' AND status = 'active'",
-                    (int(institution_id), _norm(email)))
-        return bool(cursor.rowcount)
+    from .campus_db import withdraw
+
+    return withdraw(email, institution_id)
 
 
 def batches(institution_id: int) -> dict[str, list[str]]:

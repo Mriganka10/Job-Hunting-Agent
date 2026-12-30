@@ -38,6 +38,9 @@ DEFAULT_LIMITS: dict[str, tuple[int, int]] = {
     "institution_jd": (30, 60 * 60),  # placement team: job descriptions shared with students
     "institution_reminder": (10, 60 * 60),  # placement team: reminder batches to inactive students
     "institution_request": (3, 24 * 60 * 60),  # a college asking for a placement-team account
+    "campus_edit": (600, 60 * 60),  # dashboard changes: follow-ups, notes, shortlists, offers, settings
+    "campus_export": (60, 60 * 60),  # dashboard downloads: lists, reports, resumes, offer letters
+    "campus_import": (20, 60 * 60),  # student list and earlier-years uploads
     "company_research": (40, 60 * 60),  # company research lookups per hour
     "cover_letter": (20, 60 * 60),  # cover letters written per hour
     "ai_review": (20, 60 * 60),  # AI mock-test reviews and coach notes per hour

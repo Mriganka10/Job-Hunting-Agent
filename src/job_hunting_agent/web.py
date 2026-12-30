@@ -33,6 +33,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .agent import JobHuntingAgent
 from .config import DEFAULT_PORTALS, AppConfig, ApplicationConfig, EmailConfig, SearchConfig
+from .db import mark_own_resume as db_mark_own_resume  # noqa: E402
 from .db import (
     active_run_id,
     run_profile_summary,
@@ -2259,12 +2260,19 @@ def _jd_targets(institution_id: int, batches: list[str]) -> list[str]:
 
 
 def _share_existing_jds(institution_id: int, email: str, batch: str) -> None:
-    """A student who joins later gets the job descriptions already shared with their batch."""
-    from . import institution_db
+    """A student who joins later gets the open job descriptions meant for their programme and batch."""
+    from . import campus, campus_db
 
-    for jd in institution_db.shared_jds(institution_id):
-        if not jd.get("batches") or batch in jd["batches"]:
-            _share_jd_with_students(institution_id, jd["id"], [email])
+    member = campus_db.member_by_email(institution_id, email) or {}
+    programmes, batches = campus._lookups(institution_id)
+    for jd in campus_db.jobs(institution_id):
+        if not campus.job_open(jd):
+            continue
+        if jd.get("batches") and batch not in jd["batches"]:
+            continue      # an older job description shared with named batches
+        if campus.eligibility({**jd, "min_cgpa": None, "max_backlogs": None}, member, programmes, batches):
+            continue
+        _share_jd_with_students(institution_id, jd["id"], [email])
 
 
 def _send_invites(institution_name: str, emails: list[str], base_url: str) -> None:
@@ -2359,13 +2367,10 @@ def institution_request_page(job_agent_session: str | None = Cookie(default=None
                              jha_lang: str | None = Cookie(default=None)) -> HTMLResponse:
     from .institution_pages import request_page
 
-    user_email = current_user_email(job_agent_session)
-    if not user_email:
-        # Sign in first (the code proves the email belongs to them), then come straight back here.
-        response = RedirectResponse("/login", status_code=303)
-        response.set_cookie(NEXT_COOKIE, "/institutions/request", max_age=30 * 60, httponly=True, secure=COOKIE_SECURE, samesite="lax")
-        return response
-    return _localized(request_page(user_email, STUDENT_RANGES, is_admin=access.is_admin(user_email)), jha_lang)
+    # No sign-in needed: a new placement team is blocked from signing in until Kairoz approves. Nothing is created
+    # before that, and signing in afterwards still needs the code sent to this email.
+    user_email = current_user_email(job_agent_session) or ""
+    return _localized(request_page(user_email, STUDENT_RANGES, is_admin=bool(user_email) and access.is_admin(user_email)), jha_lang)
 
 
 @app.get("/api/institution-requests/mine")
@@ -2402,7 +2407,14 @@ def create_institution_request(request: Request, background_tasks: BackgroundTas
     """A placement officer asks for an account. Nothing is created until a Kairoz admin approves it."""
     from . import institution_db
 
-    user_email = require_user(job_agent_session)
+    signed_in = current_user_email(job_agent_session)
+    if signed_in:
+        user_email = signed_in
+    else:
+        if not str(payload.get("email") or "").strip():
+            raise HTTPException(status_code=400, detail="Enter your official email.")
+        user_email = _validated_email(str(payload.get("email") or ""))
+        enforce_limit("register_ip", _client_ip(request))
     enforce_limit("institution_request", user_email)
     text = lambda key, limit: " ".join(str(payload.get(key) or "").split())[:limit]  # noqa: E731
     details = {
@@ -2430,7 +2442,7 @@ def create_institution_request(request: Request, background_tasks: BackgroundTas
     if any(item["status"] in {"pending", "approving"} for item in institution_db.requests_for(user_email)):
         raise HTTPException(status_code=409, detail="You already have a request waiting for review.")
     if institution_db.admin_institutions(user_email):
-        raise HTTPException(status_code=409, detail="You already manage a placement team account. Open Placement team.")
+        raise HTTPException(status_code=409, detail="This email already has a placement team account. Sign in on Placement team.")
     request_id = institution_db.save_request(user_email, details)
     ops_db.audit(user_email, "institution_account_requested", detail={"institution": details["institution_name"]})
     metrics.emit("institution_requested", user_email=user_email, personal_email=institution_db.personal_email(user_email))
@@ -2510,20 +2522,6 @@ def admin_reject_institution_request(request_id: int, background_tasks: Backgrou
 
 
 # ---- placement team
-@app.get("/institution", response_class=HTMLResponse)
-def institution_page(job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE), jha_lang: str | None = Cookie(default=None)) -> HTMLResponse:
-    from . import institution_db
-    from .institution_pages import institution_page as render
-
-    user_email = current_user_email(job_agent_session)
-    if not user_email:
-        return RedirectResponse("/institution/login", status_code=303)
-    managed = institution_db.admin_institutions(user_email)
-    if not managed:
-        raise HTTPException(status_code=403, detail="Only placement teams can open this page.")
-    return _localized(render(user_email, managed, is_admin=access.is_admin(user_email)), jha_lang)
-
-
 @app.get("/api/institutions/{institution_id}/students")
 def institution_students(institution_id: int, job_agent_session: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
     from . import institution_db
@@ -3259,6 +3257,7 @@ async def run_now(
                                     skills=skills, experience_years=experience_years, max_jobs_per_portal=max_jobs_per_portal)
     enforce_limit("run", user_email)
     stored_resume = await resolve_resume(resume, user_email)
+    _require_own_resume(stored_resume, user_email, name, email)
     config = _config_for_user(user_email, build_config_from_form(
         name=name,
         email=_contact_email(email, user_email),
@@ -3335,6 +3334,7 @@ async def start_scheduler(
                                     skills=skills, experience_years=experience_years, max_jobs_per_portal=max_jobs_per_portal)
     enforce_limit("schedule", user_email)
     stored_resume = await resolve_resume(resume, user_email)
+    _require_own_resume(stored_resume, user_email, name, email)
     config = _config_for_user(user_email, build_config_from_form(
         name=name,
         email=_contact_email(email, user_email),
@@ -3404,6 +3404,17 @@ def _require_profile_fields(
     return years
 
 
+def _require_own_resume(stored_resume: StoredObject, user_email: str, name: str, email: str) -> None:
+    """Students and teachers run the agent only with their own resume (name and email match the account)."""
+    from . import own_resume
+
+    try:
+        own_resume.check(stored_resume.local_path, user_email, typed_name=name, typed_email=email)
+    except ValueError as exc:
+        metrics.emit("run_refused_not_own_resume", user_email=user_email)
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 def _require_consent(user_email: str, consent_given: bool) -> None:
     """DPDP: process a resume only after the user accepted the current privacy notice."""
     if not REQUIRE_CONSENT or privacy.has_consent(user_email):
@@ -3466,6 +3477,11 @@ def run_agent(resume_path: str, config: AppConfig, trigger: str = "manual", user
                 result["previous_leads"] = previous
         result["new_since_last_run"] = _new_since_last_run(user_email, result["jobs"], config.profile)
         run_id = record_run(user_email, result)
+        from . import own_resume
+
+        # Only runs with the account's own resume count towards readiness.
+        db_mark_own_resume(run_id, own_resume.is_own(resume_path, user_email, typed_name=config.profile.name,
+                                                     typed_email=config.profile.email))
         if trigger == "manual":
             set_active_run(user_email, run_id)
         _record_resume_baseline(user_email, report.score)
@@ -7165,3 +7181,9 @@ def _page(user_email: str, profile: dict) -> str:
         "Overview", user_email, body, active="", scripts=("/static/ui/profile_form.js", "/static/ui/dashboard.js", "/static/ui/jd.js", "/static/ui/membership.js", "/static/ui/ai_tools.js"),
         is_admin=access.is_admin(user_email), actions=actions,
     )
+
+
+# The institutional dashboard and the student's sharing and readiness pages.
+from .campus_web import router as _campus_router  # noqa: E402  (after app exists)
+
+app.include_router(_campus_router)

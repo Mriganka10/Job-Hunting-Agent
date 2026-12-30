@@ -124,21 +124,3 @@ def light_summary(user_email: str, profile: dict[str, Any]) -> dict[str, Any]:
         "outcomes": outcome_summary(user_email),
         "resume_gaps": resume_gaps,
     }
-
-
-def readiness(resume: float | None, test: float | None, interview: float | None) -> dict[str, Any]:
-    """One readiness number: the average of the latest resume, mock test and interview scores the student has.
-
-    Ready needs an average of 70+ from at least two of the three; 50 to 69 is Almost ready.
-    """
-    scores = [float(value) for value in (resume, test, interview) if value is not None]
-    if not scores:
-        return {"score": None, "label": "Not started"}
-    value = round(sum(scores) / len(scores))
-    if value >= 70 and len(scores) >= 2:
-        label = "Ready"
-    elif value >= 50:
-        label = "Almost ready"
-    else:
-        label = "Needs support"
-    return {"score": value, "label": label}

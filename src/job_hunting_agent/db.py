@@ -355,6 +355,10 @@ def init_db() -> None:
         _ensure_column(conn, "users", "active_run_id", "INTEGER")
         # Whose resume and profile a run was for, for Run history (JSON).
         _ensure_column(conn, "run_records", "profile_summary", "TEXT NOT NULL DEFAULT ''")
+        # 1 = the account's own resume (counts towards readiness), 0 = someone else's, NULL = not checked yet.
+        _ensure_column(conn, "run_records", "own_resume", "INTEGER")
+        # Completed interview length, so readiness need not read the questions again.
+        _ensure_column(conn, "mock_interview_records", "question_count", "INTEGER")
         _ensure_column(conn, "email_verifications", "display_name", "TEXT NOT NULL DEFAULT ''")
         # Job-specific mock interviews (added later; existing rows default to general practice).
         _ensure_column(conn, "mock_interview_records", "job_id", "TEXT NOT NULL DEFAULT ''")
@@ -367,6 +371,9 @@ def init_db() -> None:
     init_ops_db()
     # Sign-in access (Kairoz only / open), approvals, access requests and user details.
     init_access_db()
+    from .campus_db import init_campus_db
+
+    init_campus_db()
 
 
 def create_mock_interview_session(
@@ -790,6 +797,11 @@ def record_run(user_email: str, result: dict[str, Any]) -> int:
                 ),
             )
     return int(run_id)
+
+
+def mark_own_resume(run_id: int, own: bool) -> None:
+    with connection() as conn:
+        _execute(conn, "UPDATE run_records SET own_resume = ? WHERE id = ?", (1 if own else 0, int(run_id)))
 
 
 def run_profile_summary(result: dict[str, Any]) -> dict[str, Any]:
