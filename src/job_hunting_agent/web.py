@@ -757,9 +757,40 @@ def save_details(payload: Annotated[dict, Body()], job_agent_session: str | None
     ops_db.audit(user_email, "details_saved" if first_time else "details_updated", detail={"role": details["role"]})
     from . import institution_db
 
+    if details["role"] == "placement" and _set_up_listed_college(user_email, details["institution"]):
+        return {"status": "saved", "next": "/institution"}
     if first_time and institution_db.admin_institutions(user_email):
         return {"status": "saved", "next": "/institution"}   # a placement team goes straight to its page
     return {"status": "saved", "next": "/#run" if first_time else "/privacy"}
+
+
+def _set_up_listed_college(email: str, institution_name: str) -> bool:
+    """A placement email Kairoz listed gets its college on the first details save: a new college makes
+    them its head, an existing one (same name) adds them as placement staff. Once they have any place in a
+    college (even one they were switched off from) nothing is changed again."""
+    from . import campus_db, db, institution_db
+
+    normalized = db.normalize_email(email)
+    if normalized not in access.placement_emails() or access.is_admin(normalized):
+        return False
+
+    with db.connection() as conn:
+        if ops_db._one(conn, "SELECT id FROM institution_members WHERE user_email = ? AND role = 'admin'", (normalized,)):
+            return False
+        same = ops_db._one(conn, "SELECT id FROM institutions WHERE LOWER(TRIM(name)) = ? ORDER BY id LIMIT 1",
+                           (" ".join(institution_name.split()).lower(),))
+    if same:
+        try:
+            campus_db.set_staff(int(same["id"]), normalized, "staff", 0, by="placement_email_list")
+        except ValueError:   # already a student of that college
+            return False
+        institution_id = int(same["id"])
+    else:
+        institution_id = institution_db.create_institution(institution_name, "placement_email_list", [normalized])
+        campus_db.set_staff(institution_id, normalized, "head", 0, by="placement_email_list")
+    access.forget(normalized)
+    ops_db.audit(normalized, "college_set_up_from_list", detail={"institution_id": institution_id, "joined_existing": bool(same)})
+    return True
 
 
 # ------------------------------------------------------------ admin: Access and People
@@ -783,7 +814,8 @@ def admin_access(requests: str = "pending", q: str = "", job_agent_session: str 
             "grants": [item for item in access.grants() if item["kind"] != "block"],
             "removed": [item for item in access.grants() if item["kind"] == "block"],
             "existing_accounts": access.existing_accounts(), "admin_domains": sorted(access.admin_domains()),
-            "admin_emails": sorted(access._csv("JOB_AGENT_ADMIN_EMAILS")), "trusted_emails": sorted(access._csv("JOB_AGENT_TRUSTED_EMAILS"))}
+            "admin_emails": sorted(access._csv("JOB_AGENT_ADMIN_EMAILS")), "trusted_emails": sorted(access._csv("JOB_AGENT_TRUSTED_EMAILS")),
+            "placement_emails": sorted(access.placement_emails()), "direct_emails": sorted(access.direct_emails())}
 
 
 @app.post("/api/admin/access/mode")
@@ -1048,7 +1080,7 @@ def verify_otp(request: Request, email: Annotated[str, Form()] = "", otp: Annota
     if next == "/institution":   # signed in from the placement team sign-in
         from . import institution_db
 
-        target = "/institution" if institution_db.admin_institutions(normalized) else "/"
+        target = "/institution" if institution_db.admin_institutions(normalized) or access.is_admin(normalized) else "/"
     if access.needs_details(normalized):
         target = "/welcome"
     response = RedirectResponse(target, status_code=303)
