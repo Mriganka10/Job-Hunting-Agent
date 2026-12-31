@@ -163,6 +163,7 @@ _ACCESS_SCRIPT = _ESCAPE_JS + r"""
           <button class="btn btn-sm btn-quiet" type="button" data-allow="${item.id}">Allow again</button></li>`).join('') : '<li class="muted">None yet.</li>';
         const always = [`Every email ending with ${data.admin_domains.map((d) => '@' + d).join(', ')} (admins)`,
                         ...data.admin_emails.map((e) => `${e} (admin)`), ...data.trusted_emails.map((e) => `${e} (allowed, not an admin)`),
+                        ...(data.placement_emails || []).map((e) => `${e} (placement team)`), ...(data.direct_emails || []).map((e) => `${e} (student or teacher)`),
                         `Everyone who already has an account: ${data.existing_accounts} people`,
                         'Placement teams and students invited by an institution created on Institutions'];
         document.getElementById('always').innerHTML = always.map((line) => `<li>${escapeHtml(line)}</li>`).join('');
@@ -274,7 +275,7 @@ _PEOPLE_BODY = """
 
 _PEOPLE_SCRIPT = _ESCAPE_JS + r"""
     const ACCESS = { admin: 'Kairoz admin', trusted: 'Always allowed', open: 'Open sign-in', email: 'Approved email', domain: 'Approved domain',
-                     placement_team: 'Placement team', invitation: 'Invited by college', existing: 'Has an account', blocked: 'Removed' };
+                     placement_team: 'Placement team', placement_listed: 'Placement email list', listed: 'Direct access list', invitation: 'Invited by college', existing: 'Has an account', blocked: 'Removed' };
     const ROLE = { student: 'Student', teacher: 'Teacher', placement: 'Placement staff', staff: 'Kairoz staff', '': 'Not filled' };
     let timer = null;
     function day(value) { const d = new Date(value); return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString([], { dateStyle: 'medium' }); }

@@ -329,3 +329,47 @@ def test_admin_sign_in_page(locked):
     signed = client.post("/api/auth/verify", data={"email": admin_email, "otp": code, "next": "/admin/access"}, follow_redirects=False)
     assert signed.headers["location"] == "/admin/access"
     assert client.get("/admin/login", follow_redirects=False).headers["location"] == "/admin/access"
+
+
+def test_listed_emails_sign_in_without_a_request(locked, monkeypatch):
+    placement, colleague, student, outsider = _email("college.example"), _email("college.example"), _email(), _email()
+    admin = f"admin-{uuid4().hex[:6]}@kairozcorporation.com"
+    college = f"Listed College {uuid4().hex[:6]}"
+    monkeypatch.setenv("JOB_AGENT_PLACEMENT_EMAILS", f"{placement}, {colleague.upper()}, {admin}")
+    monkeypatch.setenv("JOB_AGENT_DIRECT_EMAILS", student)
+    access.forget()
+    public = TestClient(app)
+    for email in (placement, colleague, student):
+        assert _code(public, email).status_code == 200          # no request needed
+    assert _code(public, outsider).status_code == 403
+    # Placement: the details form, then straight to their own college as head.
+    head = authenticated_client(placement)
+    assert head.get("/api/dashboard").status_code == 428          # details first
+    saved = head.post("/api/details", json={"role": "placement", "name": "A Das", "institution": college})
+    assert saved.status_code == 200 and saved.json()["next"] == "/institution"
+    places = institution_db.admin_institutions(placement)
+    assert [item["name"] for item in places] == [college]
+    assert head.get("/api/institution/overview").status_code == 200
+    # A second listed email giving the same college joins it as placement staff, not a second college.
+    staff = authenticated_client(colleague)
+    assert staff.post("/api/details", json={"role": "placement", "name": "B Roy", "institution": f"  {college.lower()} "}).json()["next"] == "/institution"
+    assert institution_db.admin_institutions(colleague) == places
+    with db.connection() as conn:
+        assert ops_db._one(conn, "SELECT staff_role FROM institution_members WHERE user_email = ?", (colleague,))["staff_role"] == "staff"
+    # Saving the details again does not make another college.
+    head.post("/api/details", json={"role": "placement", "name": "A Das", "institution": "Another name"})
+    assert len(institution_db.admin_institutions(placement)) == 1
+    # A Kairoz admin on the list keeps the admin view and gets no college of their own.
+    assert access.access_reason(admin) == "admin" and not institution_db.admin_institutions(admin)
+    # Student or teacher: the details form, then the tool; no college is made.
+    direct = authenticated_client(student)
+    assert direct.get("/api/dashboard").status_code == 428
+    assert direct.post("/api/details", json=STUDENT).json()["next"] == "/#run"
+    assert direct.get("/api/dashboard").status_code == 200
+    assert access.access_reason(student) == "listed" and not institution_db.admin_institutions(student)
+    # A student-list email choosing placement staff does not get a college.
+    assert direct.post("/api/details", json={"role": "placement", "name": "R Sen", "institution": "X College"}).json()["next"] != "/institution"
+    # Removing access still works for listed emails.
+    access.block(student, admin)
+    access.forget()
+    assert _code(public, student).status_code == 403

@@ -8,6 +8,12 @@ Staff
     Admins plus ``JOB_AGENT_TRUSTED_EMAILS`` (extra people Kairoz lets in, who are
     not admins). Staff can always sign in and do not fill in the details form.
 
+Listed emails (no request needed, but they fill in the details form)
+    ``JOB_AGENT_PLACEMENT_EMAILS``: placement teams. After the details form their
+    college is set up with them as placement cell head (or they join it if it is
+    already there).
+    ``JOB_AGENT_DIRECT_EMAILS``: students and teachers.
+
 Access mode (one switch on the admin Access page, stored in the database so
 every server task sees it)
     ``kairoz_only``: staff, plus anyone an admin approved: an email, a whole
@@ -67,6 +73,16 @@ def is_admin(email: str | None) -> bool:
 def is_staff(email: str | None) -> bool:
     """Admins and trusted emails: always let in, and never asked for details."""
     return bool(email) and (is_admin(email) or db.normalize_email(email) in _csv("JOB_AGENT_TRUSTED_EMAILS"))
+
+
+def placement_emails() -> set[str]:
+    """Placement team emails Kairoz lets straight in (they still fill in name and institution)."""
+    return _csv("JOB_AGENT_PLACEMENT_EMAILS")
+
+
+def direct_emails() -> set[str]:
+    """Student and teacher emails Kairoz lets straight in (they still fill in the details form)."""
+    return _csv("JOB_AGENT_DIRECT_EMAILS")
 
 
 def details_required() -> bool:
@@ -191,6 +207,10 @@ def access_reason(email: str) -> str:
             # Someone an admin took access away from stays out, in both modes, until an admin allows them again.
             if _one(conn, "SELECT id FROM access_grants WHERE kind = 'block' AND value = ?", (normalized,)):
                 return ""
+            if normalized in placement_emails():
+                return "placement_listed"
+            if normalized in direct_emails():
+                return "listed"
             if access_mode() == "open":
                 return "open"
             if _one(conn, "SELECT id FROM access_grants WHERE kind = 'email' AND value = ?", (normalized,)):
